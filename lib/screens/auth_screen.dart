@@ -1,0 +1,178 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../config.dart';
+import '../data/repository.dart';
+import '../state/app_state.dart';
+import '../widgets/common.dart';
+
+/// Email + password sign in / sign up. Pops `true` once signed in.
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({super.key});
+
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _name = TextEditingController();
+  bool _signUp = false;
+  bool _busy = false;
+  bool _obscure = true;
+  String? _notice;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  String? get _redirect => AppConfig.authRedirectUrl.isEmpty ? null : AppConfig.authRedirectUrl;
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    final app = AppScope.read(context);
+    try {
+      if (_signUp) {
+        final res = await db.auth.signUp(
+          email: _email.text.trim(),
+          password: _password.text,
+          emailRedirectTo: _redirect,
+          data: {'display_name': _name.text.trim()},
+        );
+        if (res.session == null) {
+          if (!mounted) return;
+          setState(() {
+            _signUp = false;
+            _notice = 'Almost there — check ${_email.text.trim()} for a confirmation link, '
+                'then sign in here.';
+          });
+          return;
+        }
+      } else {
+        await db.auth.signInWithPassword(email: _email.text.trim(), password: _password.text);
+      }
+      await app.refreshUser();
+      if (mounted) context.pop(true);
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgot() async {
+    final email = _email.text.trim();
+    if (!email.contains('@')) {
+      showSnack(context, 'Type your email above first.');
+      return;
+    }
+    try {
+      await db.auth.resetPasswordForEmail(email, redirectTo: _redirect);
+      if (mounted) setState(() => _notice = 'Password reset link sent to $email.');
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(_signUp ? 'Create account' : 'Sign in')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Form(
+            key: _form,
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              shrinkWrap: true,
+              children: [
+                Icon(Icons.wc, size: 56, color: theme.colorScheme.primary),
+                const SizedBox(height: 8),
+                Text(
+                  'Browsing is open to everyone. Sign in to add bathrooms, review, and upload photos.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 24),
+                if (_notice != null)
+                  Card(
+                    color: theme.colorScheme.secondaryContainer,
+                    child: Padding(padding: const EdgeInsets.all(12), child: Text(_notice!)),
+                  ),
+                if (_signUp) ...[
+                  TextFormField(
+                    controller: _name,
+                    maxLength: 40,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Display name',
+                      helperText: 'Shown on your reviews',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Pick a display name' : null,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextFormField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
+                  validator: (v) =>
+                      (v == null || !v.contains('@') || !v.contains('.')) ? 'Enter a valid email' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _password,
+                  obscureText: _obscure,
+                  autofillHints: [_signUp ? AutofillHints.newPassword : AutofillHints.password],
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                  validator: (v) => (v == null || v.length < 8) ? 'At least 8 characters' : null,
+                  onFieldSubmitted: (_) => _submit(),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: _busy ? null : _submit,
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  child: _busy
+                      ? const SizedBox(
+                          width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Text(_signUp ? 'Create account' : 'Sign in'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _signUp = !_signUp;
+                    _notice = null;
+                  }),
+                  child: Text(_signUp ? 'Have an account? Sign in' : 'New here? Create an account'),
+                ),
+                if (!_signUp)
+                  TextButton(onPressed: _forgot, child: const Text('Forgot password?')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

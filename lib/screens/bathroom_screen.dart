@@ -1,0 +1,649 @@
+import 'package:flutter_map/flutter_map.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../config.dart';
+import '../data/repository.dart';
+import '../models.dart';
+import '../state/app_state.dart';
+import '../util/format.dart';
+import '../widgets/common.dart';
+
+class BathroomScreen extends StatefulWidget {
+  const BathroomScreen({super.key, required this.id});
+  final String id;
+
+  @override
+  State<BathroomScreen> createState() => _BathroomScreenState();
+}
+
+class _BathroomScreenState extends State<BathroomScreen> {
+  Bathroom? _b;
+  List<Review> _reviews = [];
+  List<Photo> _photos = [];
+  bool _loading = true;
+  String? _error;
+  bool _uploading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        Repository.bathroom(widget.id),
+        Repository.reviews(widget.id),
+        Repository.photos(widget.id),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _b = results[0] as Bathroom?;
+        _reviews = results[1] as List<Review>;
+        _photos = results[2] as List<Photo>;
+        if (_b == null) _error = 'This bathroom isn\'t available.';
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Sends the user to sign in first if needed. Returns true when signed in.
+  Future<bool> _requireSignIn() async {
+    if (AppScope.read(context).signedIn) return true;
+    final ok = await context.push<bool>('/signin');
+    return ok == true;
+  }
+
+  Future<void> _review() async {
+    if (!await _requireSignIn() || !mounted) return;
+    final saved = await context.push<bool>('/b/${widget.id}/review');
+    if (saved == true) _load();
+  }
+
+  Future<void> _edit() async {
+    final saved = await context.push<String>('/b/${widget.id}/edit');
+    if (saved != null) _load();
+  }
+
+  Future<void> _favorite() async {
+    if (!await _requireSignIn() || !mounted) return;
+    try {
+      await AppScope.read(context).toggleFavorite(widget.id);
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _addPhoto() async {
+    if (!await _requireSignIn() || !mounted) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return;
+    final file = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 80,
+    );
+    if (file == null) return;
+    setState(() => _uploading = true);
+    try {
+      final bytes = await file.readAsBytes();
+      final name = file.name;
+      final ext = name.contains('.') ? name.split('.').last : 'jpg';
+      await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext);
+      if (!mounted) return;
+      showSnack(context, 'Photo added. Thanks!');
+      _load();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _report({String? reviewId, String? photoId}) async {
+    if (!await _requireSignIn() || !mounted) return;
+    final sent = await showReportDialog(
+      context,
+      bathroomId: reviewId == null && photoId == null ? widget.id : null,
+      reviewId: reviewId,
+      photoId: photoId,
+    );
+    if (sent && mounted) showSnack(context, 'Thanks — a moderator will take a look.');
+  }
+
+  Future<void> _modAction(Future<void> Function() action, String done) async {
+    try {
+      await action();
+      if (!mounted) return;
+      showSnack(context, done);
+      _load();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _delete() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this bathroom?'),
+        content: const Text('This permanently removes it with all its reviews and photos.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await Repository.deleteBathroom(widget.id);
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final b = _b;
+    if (b == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: _loading
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error ?? 'Not found'),
+                    const SizedBox(height: 12),
+                    OutlinedButton(onPressed: _load, child: const Text('Retry')),
+                  ],
+                ),
+        ),
+      );
+    }
+
+    final theme = Theme.of(context);
+    final uid = app.user?.id;
+    final mine = uid != null && b.createdBy == uid;
+    final canEdit = mine || app.role.isTrusted;
+    final isStaff = app.role.isStaff;
+    final fav = app.favorites.contains(b.id);
+    final myReview = uid == null ? null : _reviews.where((r) => r.userId == uid).firstOrNull;
+    final distance = app.location == null ? null : metersBetween(app.location!, b.point);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: fav ? 'Remove from favorites' : 'Add to favorites',
+            icon: Icon(fav ? Icons.favorite : Icons.favorite_border,
+                color: fav ? theme.colorScheme.error : null),
+            onPressed: _favorite,
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              switch (v) {
+                case 'edit':
+                  _edit();
+                case 'report':
+                  _report();
+                case 'close':
+                  _modAction(() => Repository.setBathroomStatus(b.id, BathroomStatus.closed),
+                      'Marked closed');
+                case 'reopen':
+                  _modAction(() => Repository.setBathroomStatus(b.id, BathroomStatus.active),
+                      'Reopened');
+                case 'hide':
+                  _modAction(() => Repository.setBathroomStatus(b.id, BathroomStatus.hidden),
+                      'Hidden from everyone but moderators');
+                case 'delete':
+                  _delete();
+              }
+            },
+            itemBuilder: (context) => [
+              if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Edit details')),
+              const PopupMenuItem(value: 'report', child: Text('Report a problem')),
+              if (isStaff) ...[
+                const PopupMenuDivider(),
+                if (b.status != BathroomStatus.closed)
+                  const PopupMenuItem(value: 'close', child: Text('Mark closed')),
+                if (b.status != BathroomStatus.active)
+                  const PopupMenuItem(value: 'reopen', child: Text('Make active')),
+                if (b.status != BathroomStatus.hidden)
+                  const PopupMenuItem(value: 'hide', child: Text('Hide')),
+                const PopupMenuItem(value: 'delete', child: Text('Delete')),
+              ],
+            ],
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 32),
+          children: [
+            _photoStrip(),
+            if (b.status != BathroomStatus.active)
+              MaterialBanner(
+                content: Text(switch (b.status) {
+                  BathroomStatus.closed => 'Reported permanently closed.',
+                  BathroomStatus.hidden => 'Hidden — only moderators can see this.',
+                  BathroomStatus.pending => 'Waiting for moderator approval.',
+                  BathroomStatus.active => '',
+                }),
+                leading: const Icon(Icons.info_outline),
+                actions: const [SizedBox.shrink()],
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ScoreBadge(rating: b.overall, large: true),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(b.name, style: theme.textTheme.titleLarge),
+                        const SizedBox(height: 2),
+                        Row(children: [
+                          StarRow(value: b.overall ?? 0),
+                          const SizedBox(width: 6),
+                          Text('${b.reviewCount} review${b.reviewCount == 1 ? '' : 's'}'),
+                        ]),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            b.placeType.label,
+                            if (distance != null) formatDistance(distance),
+                          ].join(' · '),
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => openDirections(b.point),
+                      icon: const Icon(Icons.directions),
+                      label: const Text('Directions'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _review,
+                      icon: const Icon(Icons.rate_review_outlined),
+                      label: Text(myReview == null ? 'Review' : 'Edit review'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            _infoTile(Icons.key_outlined, 'Access', [
+              b.access.label,
+              if (b.access == AccessType.code && (b.accessCode ?? '').isNotEmpty)
+                'Code: ${b.accessCode}',
+            ].join(' — ')),
+            _infoTile(Icons.schedule, 'Hours', b.open24h ? 'Open 24 hours' : (b.hours ?? 'Not listed')),
+            if ((b.address ?? '').isNotEmpty) _infoTile(Icons.place_outlined, 'Address', b.address!),
+            if ((b.description ?? '').isNotEmpty)
+              _infoTile(Icons.notes, 'How to find it', b.description!),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: AmenityChips(bathroom: b),
+            ),
+            _section('Ratings'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                children: [
+                  for (final c in RatingCategory.values)
+                    RatingBarRow(label: c.label, value: b.averages[c]),
+                ],
+              ),
+            ),
+            _section('Location'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 180,
+                  child: FlutterMap(
+                    options: MapOptions(
+                      initialCenter: b.point,
+                      initialZoom: 17,
+                      interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                      onTap: (_, _) => openDirections(b.point),
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: AppConfig.tileUrl,
+                        userAgentPackageName: AppConfig.packageName,
+                      ),
+                      MarkerLayer(markers: [
+                        Marker(
+                          point: b.point,
+                          width: 40,
+                          height: 40,
+                          alignment: Alignment.topCenter,
+                          child: BathroomPin(bathroom: b),
+                        ),
+                      ]),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Text(
+                '${b.latitude.toStringAsFixed(5)}, ${b.longitude.toStringAsFixed(5)}'
+                ' · ${b.locationSource == 'manual' ? 'placed by hand' : 'GPS'}'
+                ' · ${AppConfig.tileAttribution}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            _section('Reviews (${_reviews.where((r) => !r.isHidden).length})'),
+            if (_reviews.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Text('No reviews yet. Been here? Leave the first one.'),
+              ),
+            for (final r in _reviews) _reviewTile(r, uid, isStaff),
+            if (b.createdAt != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+                child: Text('Added ${timeAgo(b.createdAt)}', style: theme.textTheme.bodySmall),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _photoStrip() {
+    final app = AppScope.of(context);
+    final uid = app.user?.id;
+    return SizedBox(
+      height: 190,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        children: [
+          for (final p in _photos)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: () => _viewPhoto(p, canDelete: p.userId == uid || app.role.isStaff),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Opacity(
+                    opacity: p.isHidden ? 0.4 : 1,
+                    child: Image.network(
+                      p.url,
+                      width: 220,
+                      height: 178,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          Container(width: 220, color: Colors.black12, child: const Icon(Icons.broken_image)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          SizedBox(
+            width: 140,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: _uploading ? null : _addPhoto,
+              child: _uploading
+                  ? const CircularProgressIndicator()
+                  : const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_a_photo_outlined, size: 32),
+                        SizedBox(height: 6),
+                        Text('Add photo'),
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _viewPhoto(Photo p, {required bool canDelete}) async {
+    final isStaff = AppScope.read(context).role.isStaff;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: InteractiveViewer(child: Image.network(p.url, fit: BoxFit.contain))),
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              children: [
+                TextButton(onPressed: () => Navigator.pop(context, 'report'), child: const Text('Report')),
+                if (isStaff)
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, 'hide'),
+                    child: Text(p.isHidden ? 'Unhide' : 'Hide'),
+                  ),
+                if (canDelete)
+                  TextButton(onPressed: () => Navigator.pop(context, 'delete'), child: const Text('Delete')),
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    switch (action) {
+      case 'report':
+        _report(photoId: p.id);
+      case 'hide':
+        _modAction(() => Repository.setPhotoHidden(p.id, !p.isHidden), 'Updated photo');
+      case 'delete':
+        _modAction(() => Repository.deletePhoto(p), 'Photo deleted');
+    }
+  }
+
+  Widget _reviewTile(Review r, String? uid, bool isStaff) {
+    final theme = Theme.of(context);
+    final mine = r.userId == uid;
+    final details = [
+      for (final c in RatingCategory.values.skip(1))
+        if (r.ratings[c] != null) '${c.label} ${r.ratings[c]}',
+    ].join(' · ');
+    return Opacity(
+      opacity: r.isHidden ? 0.45 : 1,
+      child: ListTile(
+        title: Row(
+          children: [
+            StarRow(value: r.overall.toDouble(), size: 14),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                '${mine ? 'You' : (r.authorName ?? 'Anonymous')} · ${timeAgo(r.createdAt)}'
+                '${r.isHidden ? ' · hidden' : ''}',
+                style: theme.textTheme.bodySmall,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if ((r.comment ?? '').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(r.comment!, style: theme.textTheme.bodyMedium),
+              ),
+            if (details.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(details, style: theme.textTheme.bodySmall),
+              ),
+          ],
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (v) {
+            switch (v) {
+              case 'edit':
+                _review();
+              case 'delete':
+                _modAction(() => Repository.deleteReview(r.id), 'Review deleted');
+              case 'report':
+                _report(reviewId: r.id);
+              case 'hide':
+                _modAction(() => Repository.setReviewHidden(r.id, !r.isHidden), 'Updated review');
+            }
+          },
+          itemBuilder: (context) => [
+            if (mine) const PopupMenuItem(value: 'edit', child: Text('Edit')),
+            if (mine || isStaff) const PopupMenuItem(value: 'delete', child: Text('Delete')),
+            if (!mine) const PopupMenuItem(value: 'report', child: Text('Report')),
+            if (isStaff)
+              PopupMenuItem(value: 'hide', child: Text(r.isHidden ? 'Unhide' : 'Hide')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoTile(IconData icon, String label, String value) => ListTile(
+        dense: true,
+        leading: Icon(icon),
+        title: Text(label),
+        subtitle: Text(value, style: Theme.of(context).textTheme.bodyMedium),
+      );
+
+  Widget _section(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      );
+}
+
+/// Asks what's wrong and files a report. Returns true if one was sent.
+Future<bool> showReportDialog(
+  BuildContext context, {
+  String? bathroomId,
+  String? reviewId,
+  String? photoId,
+}) async {
+  var reason = bathroomId != null ? ReportReason.closed : ReportReason.inappropriate;
+  final details = TextEditingController();
+  final reasons = bathroomId != null
+      ? ReportReason.values
+      : const [ReportReason.inappropriate, ReportReason.wrong_info, ReportReason.other];
+  final sent = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setLocal) => AlertDialog(
+        title: const Text('Report a problem'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioGroup<ReportReason>(
+                groupValue: reason,
+                onChanged: (v) => setLocal(() => reason = v ?? reason),
+                child: Column(
+                  children: [
+                    for (final r in reasons)
+                      RadioListTile<ReportReason>(
+                        value: r,
+                        title: Text(r.label),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                  ],
+                ),
+              ),
+              TextField(
+                controller: details,
+                maxLength: 1000,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Details (optional)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await Repository.report(
+                  reason: reason,
+                  details: details.text,
+                  bathroomId: bathroomId,
+                  reviewId: reviewId,
+                  photoId: photoId,
+                );
+                if (context.mounted) Navigator.pop(context, true);
+              } catch (e) {
+                if (context.mounted) showSnack(context, friendlyError(e));
+              }
+            },
+            child: const Text('Send'),
+          ),
+        ],
+      ),
+    ),
+  );
+  details.dispose();
+  return sent == true;
+}

@@ -1,30 +1,33 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:gotta_go/main.dart';
+import 'package:gotta_go/models.dart';
+import 'package:gotta_go/util/format.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('distances read naturally in US units', () {
+    expect(formatDistance(30), '98 ft');
+    expect(formatDistance(1609.344), '1.0 mi');
+    expect(formatDistance(40000), '25 mi');
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('bathroom JSON round-trips the writable fields', () {
+    final b = Bathroom.fromJson({
+      'id': 'x',
+      'name': 'Test Stop',
+      'latitude': 36.1,
+      'longitude': -84.1,
+      'place_type': 'gas_station',
+      'access': 'code',
+      'access_code': '1234',
+      'changing_table': true,
+      'avg_overall': 4.25,
+      'review_count': 3,
+    });
+    expect(b.placeType, PlaceType.gas_station);
+    expect(b.has(Amenity.changing_table), isTrue);
+    expect(b.overall, 4.25);
+    final json = b.toWritableJson();
+    expect(json['access_code'], '1234');
+    expect(json['changing_table'], true);
+    expect(json.containsKey('avg_overall'), isFalse);
   });
 }

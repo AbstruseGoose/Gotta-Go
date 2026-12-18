@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Shared beta signing key for sideloaded test builds (NOT the Play Store key)
+!app/gottago-beta.jks
