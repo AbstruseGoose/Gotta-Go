@@ -1,0 +1,29 @@
+name: bootstrap-scaffold
+on:
+  push:
+    branches: [flutter-rewrite]
+    paths: ['.github/bootstrap.txt']
+permissions:
+  contents: write
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Scaffold
+        run: |
+          flutter --version | tee .github/flutter-version.txt
+          flutter create --org com.abstrusenetworks --project-name gotta_go --platforms android,web .
+          flutter pub add supabase_flutter flutter_map latlong2 geolocator image_picker go_router url_launcher shared_preferences intl
+          flutter pub get
+          cat pubspec.yaml
+      - name: Commit scaffold
+        run: |
+          git config user.name "gotta-go-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Scaffold Flutter project (android + web)"
+          git push
