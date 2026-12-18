@@ -5,6 +5,7 @@ import '../config.dart';
 import '../data/repository.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import 'profile_screen.dart' show validateUsername;
 
 /// Email + password sign in / sign up. Pops `true` once signed in.
 class AuthScreen extends StatefulWidget {
@@ -43,11 +44,15 @@ class _AuthScreenState extends State<AuthScreen> {
     final app = AppScope.read(context);
     try {
       if (_signUp) {
+        if (!await Repository.usernameAvailable(_name.text.trim())) {
+          if (mounted) showSnack(context, 'That username is taken — try another.');
+          return;
+        }
         final res = await db.auth.signUp(
           email: _email.text.trim(),
           password: _password.text,
           emailRedirectTo: _redirect,
-          data: {'display_name': _name.text.trim()},
+          data: {'username': _name.text.trim()},
         );
         if (res.session == null) {
           if (!mounted) return;
@@ -101,7 +106,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 Icon(Icons.wc, size: 56, color: theme.colorScheme.primary),
                 const SizedBox(height: 8),
                 Text(
-                  'Browsing is open to everyone. Sign in to add bathrooms, review, and upload photos.',
+                  'Browsing is open to everyone. Sign in to add bathrooms, review, upload photos — and earn points to unlock new toilets for your avatar.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium,
                 ),
@@ -114,14 +119,14 @@ class _AuthScreenState extends State<AuthScreen> {
                 if (_signUp) ...[
                   TextFormField(
                     controller: _name,
-                    maxLength: 40,
-                    textCapitalization: TextCapitalization.words,
+                    maxLength: 20,
+                    autocorrect: false,
                     decoration: const InputDecoration(
-                      labelText: 'Display name',
-                      helperText: 'Shown on your reviews',
+                      labelText: 'Username',
+                      helperText: 'Shown with your toilet avatar on everything you post',
                       border: OutlineInputBorder(),
                     ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Pick a display name' : null,
+                    validator: validateUsername,
                   ),
                   const SizedBox(height: 12),
                 ],

@@ -26,6 +26,8 @@ class AppState extends ChangeNotifier {
 
   Profile? profile;
   Set<String> favorites = {};
+  Set<String> unlocks = {};
+  List<AvatarItem> catalog = [];
   LatLng? location;
   double? locationAccuracy;
   String? locationError;
@@ -39,16 +41,28 @@ class AppState extends ChangeNotifier {
     if (!signedIn) {
       profile = null;
       favorites = {};
+      unlocks = {};
       notifyListeners();
       return;
     }
     try {
       profile = await Repository.myProfile();
       favorites = await Repository.favoriteIds();
+      unlocks = await Repository.myUnlocks();
     } catch (e) {
       debugPrint('refreshUser failed: $e');
     }
     notifyListeners();
+  }
+
+  Player? get me => profile?.asPlayer;
+
+  Future<List<AvatarItem>> loadCatalog({bool force = false}) async {
+    if (catalog.isEmpty || force) {
+      catalog = await Repository.avatarCatalog();
+      notifyListeners();
+    }
+    return catalog;
   }
 
   Future<void> toggleFavorite(String bathroomId) async {

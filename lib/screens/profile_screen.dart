@@ -6,6 +6,16 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/player.dart';
+
+final usernamePattern = RegExp(r'^[A-Za-z0-9_]{3,20}$');
+
+String? validateUsername(String? v) {
+  final s = (v ?? '').trim();
+  if (s.length < 3 || s.length > 20) return '3–20 characters';
+  if (!usernamePattern.hasMatch(s)) return 'Letters, numbers and _ only';
+  return null;
+}
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -16,47 +26,49 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   List<Bathroom> _favorites = [];
-  bool _loadingFavs = true;
+  List<PointsEntry> _history = [];
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadFavorites();
+    _load();
   }
 
-  Future<void> _loadFavorites() async {
+  Future<void> _load() async {
     final app = AppScope.read(context);
     try {
-      final list = await Repository.bathroomsByIds(app.favorites);
-      if (mounted) setState(() => _favorites = list);
+      await app.refreshUser();
+      final results = await Future.wait([
+        Repository.bathroomsByIds(app.favorites),
+        Repository.pointsHistory(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _favorites = results[0] as List<Bathroom>;
+        _history = results[1] as List<PointsEntry>;
+      });
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
     } finally {
-      if (mounted) setState(() => _loadingFavs = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _rename(Profile p) async {
-    final ctrl = TextEditingController(text: p.displayName ?? '');
     final app = AppScope.read(context);
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Display name'),
-        content: TextField(controller: ctrl, maxLength: 40, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, ctrl.text), child: const Text('Save')),
-        ],
-      ),
+      builder: (context) => _UsernameDialog(current: p.username),
     );
-    ctrl.dispose();
-    if (name == null || name.trim().isEmpty) return;
+    if (name == null || name == p.username) return;
     try {
-      await Repository.updateDisplayName(name);
+      await Repository.updateUsername(name);
       await app.refreshUser();
     } catch (e) {
-      if (mounted) showSnack(context, friendlyError(e));
+      if (!mounted) return;
+      showSnack(context,
+          e.toString().contains('profiles_username_lower_idx') ? 'That username is taken.' : friendlyError(e));
     }
   }
 
@@ -66,75 +78,237 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final p = app.profile;
     final theme = Theme.of(context);
     final toTrusted = 10 - (p?.contributionCount ?? 0);
-    final initial = (p?.displayName ?? '').trim();
 
     return Scaffold(
       appBar: AppBar(title: const Text('My account')),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: CircleAvatar(
-              child: Text(initial.isEmpty ? '?' : initial[0].toUpperCase()),
-            ),
-            title: Text(p?.displayName ?? 'Anonymous', style: theme.textTheme.titleMedium),
-            subtitle: Text(app.user?.email ?? ''),
-            trailing: p == null
-                ? null
-                : IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _rename(p)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.verified_outlined),
-            title: Text(app.role.label),
-            subtitle: Text(
-              '${p?.contributionCount ?? 0} contributions'
-              '${app.role == UserRole.user && toTrusted > 0 ? ' · $toTrusted more to become a trusted contributor (place pins by hand, fix locations)' : ''}',
-            ),
-          ),
-          if (app.role.isStaff)
-            ListTile(
-              leading: const Icon(Icons.shield_outlined),
-              title: const Text('Moderation'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/admin'),
-            ),
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text('Favorites', style: theme.textTheme.titleMedium),
-          ),
-          if (_loadingFavs)
-            const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator())
-          else if (_favorites.isEmpty)
-            const ListTile(title: Text('Tap ♡ on a bathroom to save it here.'))
-          else
-            for (final b in _favorites)
-              BathroomTile(
-                bathroom: b,
-                distanceMeters: app.location == null ? null : metersBetween(app.location!, b.point),
-                favorite: true,
-                onTap: () => context.push('/b/${b.id}'),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: () => context.push('/avatar'),
+                    child: AvatarView(avatar: p?.avatar ?? const PlayerAvatar(), size: 96),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Flexible(
+                            child: Text(p?.username ?? '…',
+                                style: theme.textTheme.titleLarge, overflow: TextOverflow.ellipsis),
+                          ),
+                          if (p != null) RoleBadge(role: p.role, size: 20),
+                          if (p != null)
+                            IconButton(
+                              tooltip: 'Change username',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => _rename(p),
+                            ),
+                        ]),
+                        Text(app.role.label, style: theme.textTheme.bodyMedium),
+                        const SizedBox(height: 6),
+                        PointsPill(points: p?.points ?? 0),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('About GottaGo'),
-            onTap: () => showAboutDialog(
-              context: context,
-              applicationName: 'GottaGo',
-              applicationLegalese: 'Community-powered bathroom finder.\n'
-                  '© Abstruse Networks LLC. Map data © OpenStreetMap contributors.',
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.logout),
-            title: const Text('Sign out'),
-            onTap: () async {
-              await app.signOut();
-              if (context.mounted) context.pop();
-            },
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => context.push('/avatar'),
+                      icon: const Icon(Icons.checkroom),
+                      label: const Text('Customize throne'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/leaderboard'),
+                      icon: const Icon(Icons.emoji_events_outlined),
+                      label: const Text('Leaderboard'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.insights_outlined),
+              title: Text('${p?.contributionCount ?? 0} contributions · ${p?.lifetimePoints ?? 0} points earned'),
+              subtitle: app.role == UserRole.user && toTrusted > 0
+                  ? Text('$toTrusted more to become a Trusted contributor — unlocks the Fuzzy Seat Cover '
+                      'and placing pins by hand.')
+                  : null,
+            ),
+            if (app.role.isStaff)
+              ListTile(
+                leading: const Icon(Icons.shield_outlined),
+                title: const Text('Moderation'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/admin'),
+              ),
+            const Divider(),
+            _header('How to earn points'),
+            const ListTile(
+              dense: true,
+              leading: Icon(Icons.add_location_alt_outlined),
+              title: Text('Add a bathroom'),
+              trailing: Text('+10'),
+            ),
+            const ListTile(
+              dense: true,
+              leading: Icon(Icons.rate_review_outlined),
+              title: Text('Review a bathroom'),
+              trailing: Text('+5'),
+            ),
+            const ListTile(
+              dense: true,
+              leading: Icon(Icons.add_a_photo_outlined),
+              title: Text('Add a photo'),
+              trailing: Text('+5'),
+            ),
+            const ListTile(
+              dense: true,
+              leading: Icon(Icons.flag_outlined),
+              title: Text('Report a problem a moderator confirms'),
+              trailing: Text('+2'),
+            ),
+            const Divider(),
+            _header('Points history'),
+            if (_loading)
+              const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator())
+            else if (_history.isEmpty)
+              const ListTile(title: Text('Nothing yet — go find a bathroom!'))
+            else
+              for (final h in _history.take(20))
+                ListTile(
+                  dense: true,
+                  title: Text(h.note ?? h.reason),
+                  subtitle: Text(timeAgo(h.createdAt)),
+                  trailing: Text(
+                    h.amount > 0 ? '+${h.amount}' : '${h.amount}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: h.amount > 0 ? const Color(0xFF1E9E5A) : theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+            const Divider(),
+            _header('Favorites'),
+            if (!_loading && _favorites.isEmpty)
+              const ListTile(title: Text('Tap ♡ on a bathroom to save it here.'))
+            else
+              for (final b in _favorites)
+                BathroomTile(
+                  bathroom: b,
+                  distanceMeters: app.location == null ? null : metersBetween(app.location!, b.point),
+                  favorite: true,
+                  onTap: () => context.push('/b/${b.id}'),
+                ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('About GottaGo'),
+              onTap: () => showAboutDialog(
+                context: context,
+                applicationName: 'GottaGo',
+                applicationLegalese: 'Community-powered bathroom finder.\n'
+                    '© Abstruse Networks LLC. Map data © OpenStreetMap contributors.',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Sign out'),
+              onTap: () async {
+                await app.signOut();
+                if (context.mounted) context.pop();
+              },
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _header(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      );
+}
+
+class _UsernameDialog extends StatefulWidget {
+  const _UsernameDialog({required this.current});
+  final String current;
+
+  @override
+  State<_UsernameDialog> createState() => _UsernameDialogState();
+}
+
+class _UsernameDialogState extends State<_UsernameDialog> {
+  late final _ctrl = TextEditingController(text: widget.current);
+  final _form = GlobalKey<FormState>();
+  String? _taken;
+  bool _checking = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    final name = _ctrl.text.trim();
+    if (name.toLowerCase() == widget.current.toLowerCase()) {
+      Navigator.pop(context, name);
+      return;
+    }
+    setState(() => _checking = true);
+    bool ok;
+    try {
+      ok = await Repository.usernameAvailable(name);
+    } catch (_) {
+      ok = true; // let the save itself report a clash
+    }
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _taken = ok ? null : 'That username is taken';
+    });
+    if (ok) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Username'),
+      content: Form(
+        key: _form,
+        child: TextFormField(
+          controller: _ctrl,
+          maxLength: 20,
+          autofocus: true,
+          decoration: InputDecoration(errorText: _taken, helperText: 'Shown on everything you post'),
+          validator: validateUsername,
+          onFieldSubmitted: (_) => _submit(),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _checking ? null : _submit, child: const Text('Save')),
+      ],
     );
   }
 }

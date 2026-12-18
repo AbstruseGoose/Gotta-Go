@@ -32,7 +32,11 @@ class Repository {
   }
 
   static Future<Bathroom?> bathroom(String id) async {
-    final row = await db.from('bathrooms').select().eq('id', id).maybeSingle();
+    final row = await db
+        .from('bathrooms')
+        .select('*, profiles!created_by($playerColumns)')
+        .eq('id', id)
+        .maybeSingle();
     return row == null ? null : Bathroom.fromJson(row);
   }
 
@@ -69,7 +73,7 @@ class Repository {
   static Future<List<Review>> reviews(String bathroomId) async {
     final rows = await db
         .from('reviews')
-        .select('*, profiles(display_name)')
+        .select('*, profiles!user_id($playerColumns)')
         .eq('bathroom_id', bathroomId)
         .order('created_at', ascending: false)
         .limit(100);
@@ -81,7 +85,7 @@ class Repository {
     if (uid == null) return null;
     final row = await db
         .from('reviews')
-        .select('*, profiles(display_name)')
+        .select('*, profiles!user_id($playerColumns)')
         .eq('bathroom_id', bathroomId)
         .eq('user_id', uid)
         .maybeSingle();
@@ -119,7 +123,7 @@ class Repository {
   static Future<List<Photo>> photos(String bathroomId) async {
     final rows = await db
         .from('photos')
-        .select()
+        .select('*, profiles!user_id($playerColumns)')
         .eq('bathroom_id', bathroomId)
         .order('created_at', ascending: false)
         .limit(50);
@@ -133,6 +137,7 @@ class Repository {
         url: db.storage.from(AppConfig.photoBucket).getPublicUrl(path),
         caption: j['caption'] as String?,
         isHidden: (j['is_hidden'] as bool?) ?? false,
+        uploader: Player.fromEmbed(j['profiles']),
       );
     }).toList();
   }
@@ -234,18 +239,74 @@ class Repository {
     return row == null ? null : Profile.fromJson(row);
   }
 
-  static Future<void> updateDisplayName(String name) async {
+  static Future<void> updateUsername(String name) async {
     final uid = db.auth.currentUser!.id;
-    await db.from('profiles').update({'display_name': name.trim()}).eq('id', uid);
+    await db.from('profiles').update({'username': name.trim()}).eq('id', uid);
+  }
+
+  static Future<bool> usernameAvailable(String name) async {
+    final ok = await db.rpc('username_available', params: {'name': name.trim()});
+    return ok == true;
   }
 
   static Future<List<Profile>> searchProfiles(String query) async {
     var q = db.from('profiles').select();
     if (query.trim().isNotEmpty) {
-      q = q.ilike('display_name', '%${query.trim()}%');
+      q = q.ilike('username', '%${query.trim()}%');
     }
     final rows = await q.order('contribution_count', ascending: false).limit(50);
     return rows.map(Profile.fromJson).toList();
+  }
+
+  static Future<void> grantPoints(String userId, int amount, String? note) async {
+    await db.rpc('grant_points', params: {'target': userId, 'amount': amount, 'note': note});
+  }
+
+  // ------------------------------------------------------------------ players
+
+  static Future<List<AvatarItem>> avatarCatalog() async {
+    final rows = await db
+        .from('avatar_items')
+        .select()
+        .eq('is_active', true)
+        .order('slot')
+        .order('sort_order');
+    return rows.map(AvatarItem.fromJson).toList();
+  }
+
+  static Future<Set<String>> myUnlocks() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return {};
+    final rows = await db.from('user_unlocks').select('item_id').eq('user_id', uid);
+    return rows.map((r) => r['item_id'] as String).toSet();
+  }
+
+  /// Spends points on an item. Returns the new balance.
+  static Future<int> unlockAvatarItem(String itemId) async {
+    final balance = await db.rpc('unlock_avatar_item', params: {'p_item': itemId});
+    return (balance as num).toInt();
+  }
+
+  static Future<void> saveAvatar(PlayerAvatar avatar) async {
+    final uid = db.auth.currentUser!.id;
+    await db.from('profiles').update(avatar.toJson()).eq('id', uid);
+  }
+
+  static Future<List<LeaderboardEntry>> leaderboard(String period) async {
+    final rows = await db.rpc('leaderboard', params: {'period': period, 'max_results': 100});
+    return (rows as List).cast<Map<String, dynamic>>().map(LeaderboardEntry.fromJson).toList();
+  }
+
+  static Future<List<PointsEntry>> pointsHistory() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await db
+        .from('points_ledger')
+        .select()
+        .eq('user_id', uid)
+        .order('created_at', ascending: false)
+        .limit(50);
+    return rows.map(PointsEntry.fromJson).toList();
   }
 
   static Future<void> setUserRole(String userId, UserRole role) async {

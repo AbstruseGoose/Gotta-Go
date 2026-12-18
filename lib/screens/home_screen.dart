@@ -12,6 +12,7 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/player.dart';
 
 enum SortBy {
   distance('Closest'),
@@ -159,6 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final newId = await context.push<String>('/add');
     if (newId != null && mounted) {
+      showSnack(context, 'Bathroom added · +10 points');
       _scheduleLoad(immediate: true);
       context.push('/b/$newId');
     }
@@ -188,10 +190,23 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => context.push('/admin'),
             ),
           IconButton(
-            tooltip: app.signedIn ? 'My account' : 'Sign in',
-            icon: Icon(app.signedIn ? Icons.account_circle : Icons.login),
-            onPressed: () => context.push(app.signedIn ? '/me' : '/signin'),
+            tooltip: 'Leaderboard',
+            icon: const Icon(Icons.emoji_events_outlined),
+            onPressed: () => context.push('/leaderboard'),
           ),
+          if (app.signedIn && app.profile != null) ...[
+            PointsPill(points: app.profile!.points, onTap: () => context.push('/avatar')),
+            IconButton(
+              tooltip: 'My account',
+              icon: AvatarView(avatar: app.profile!.avatar, size: 34),
+              onPressed: () => context.push('/me'),
+            ),
+          ] else
+            IconButton(
+              tooltip: 'Sign in',
+              icon: const Icon(Icons.login),
+              onPressed: () => context.push('/signin'),
+            ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

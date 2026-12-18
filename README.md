@@ -24,6 +24,33 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
 - Roles: **user → trusted** (automatic at 10 contributions; can place pins by hand
   and move pins) **→ moderator → admin** (admins change roles in the app)
 
+### Players (v2)
+
+Modelled on GasBuddy: contributing earns points, and points buy things.
+
+- **Usernames**: unique, 3–20 letters/numbers/_, chosen at sign-up and changeable later.
+- **Toilet avatars**: every player picks a toilet, a colour, an add-on and a backdrop.
+  The avatar and username appear on every review, photo and bathroom they post, on
+  the leaderboard and in the app bar.
+  - Free: The Classic toilet; white, sky blue, bubblegum, mint; subway tile and night backdrops.
+  - Points (premium): era toilets — Holler Outhouse (1890s), Chamber Pot (1700s),
+    Victorian Pull-Chain (1880s), Art Deco (1920s), Roman Latrine (100 AD), Smart Throne
+    3000 (2020s), The Golden Throne (1000 pts); 70s/50s colours; plunger, TP tower,
+    rubber duck; truck stop, day spa and 60s wallpaper backdrops.
+  - Role-only: Fuzzy Seat Cover (trusted), Hall Pass Badge and Carpeted Bathroom
+    (moderators), Royal Flush Crown and Throne Room (admins). Losing a role takes the
+    item off automatically.
+- **Points**: add a bathroom +10, review +5, photo +5, a report a moderator confirms +2.
+  Each post earns once; deleting your own post takes its points back (cascades from a
+  moderator deleting a bathroom don't penalise other people's reviews). Admins can give
+  or take points from the Users tab.
+- **Leaderboard**: this week / this month / all time, by points earned (spending
+  doesn't lower your rank).
+
+The catalogue lives in `public.avatar_items`: change prices, add items or retire them
+(`is_active = false`) with SQL. Adding an item needs its art in `lib/avatar/avatar_art.dart`
+under the same id.
+
 Browsing needs no account. Adding, reviewing and uploading need an email sign-in.
 
 ## Repo layout
@@ -52,7 +79,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
 
 1. If the old prototype tables are there, run `supabase/reset_legacy.sql`.
    **It deletes the prototype's bathrooms/reviews/photos.** Auth accounts are kept.
-2. Run `supabase/migrations/20261217000000_init.sql`.
+2. Run `supabase/migrations/20261217000000_init.sql`, then
+   `supabase/migrations/20261218000000_players.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.
@@ -72,8 +100,11 @@ What the database enforces (not just the app):
   or delete bathrooms or hide reviews and photos.
 - Photos upload to `bathroom-photos/<your user id>/…`, and you can only write
   into your own folder.
+- Points, unlocks and role-only avatar items are enforced in the database too:
+  players can't edit their balance or wear items they don't own.
 - RPCs used by the app: `bathrooms_in_view`, `nearby_bathrooms`,
-  `possible_duplicates`, `set_user_role`.
+  `possible_duplicates`, `set_user_role`, `unlock_avatar_item`, `leaderboard`,
+  `username_available`, `grant_points`.
 
 New schema changes go in new files under `supabase/migrations/` (timestamped). Don't
 edit the init file once it has been applied.

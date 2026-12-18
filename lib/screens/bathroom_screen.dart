@@ -9,6 +9,7 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/player.dart';
 
 class BathroomScreen extends StatefulWidget {
   const BathroomScreen({super.key, required this.id});
@@ -121,7 +122,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
       final ext = name.contains('.') ? name.split('.').last : 'jpg';
       await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext);
       if (!mounted) return;
-      showSnack(context, 'Photo added. Thanks!');
+      showSnack(context, 'Photo added · +5 points');
+      AppScope.read(context).refreshUser();
       _load();
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
@@ -399,7 +401,20 @@ class _BathroomScreenState extends State<BathroomScreen> {
             if (b.createdAt != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
-                child: Text('Added ${timeAgo(b.createdAt)}', style: theme.textTheme.bodySmall),
+                child: Row(
+                  children: [
+                    Text('Added by ', style: theme.textTheme.bodySmall),
+                    Flexible(
+                      child: PlayerTag(
+                        player: b.addedBy,
+                        avatarSize: 24,
+                        isMe: b.createdBy == uid,
+                        trailing: timeAgo(b.createdAt),
+                        style: theme.textTheme.labelMedium,
+                      ),
+                    ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -421,19 +436,40 @@ class _BathroomScreenState extends State<BathroomScreen> {
               padding: const EdgeInsets.only(right: 8),
               child: GestureDetector(
                 onTap: () => _viewPhoto(p, canDelete: p.userId == uid || app.role.isStaff),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Opacity(
-                    opacity: p.isHidden ? 0.4 : 1,
-                    child: Image.network(
-                      p.url,
-                      width: 220,
-                      height: 178,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          Container(width: 220, color: Colors.black12, child: const Icon(Icons.broken_image)),
+                child: Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Opacity(
+                        opacity: p.isHidden ? 0.4 : 1,
+                        child: Image.network(
+                          p.url,
+                          width: 220,
+                          height: 178,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                              width: 220, color: Colors.black12, child: const Icon(Icons.broken_image)),
+                        ),
+                      ),
                     ),
-                  ),
+                    if (p.uploader != null)
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(2, 2, 8, 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC000000),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: PlayerTag(
+                            player: p.uploader,
+                            avatarSize: 22,
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -471,6 +507,11 @@ class _BathroomScreenState extends State<BathroomScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(child: InteractiveViewer(child: Image.network(p.url, fit: BoxFit.contain))),
+            if (p.uploader != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                child: Align(alignment: Alignment.centerLeft, child: PlayerTag(player: p.uploader)),
+              ),
             OverflowBar(
               alignment: MainAxisAlignment.end,
               children: [
@@ -509,31 +550,27 @@ class _BathroomScreenState extends State<BathroomScreen> {
     return Opacity(
       opacity: r.isHidden ? 0.45 : 1,
       child: ListTile(
-        title: Row(
-          children: [
-            StarRow(value: r.overall.toDouble(), size: 14),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                '${mine ? 'You' : (r.authorName ?? 'Anonymous')} · ${timeAgo(r.createdAt)}'
-                '${r.isHidden ? ' · hidden' : ''}',
-                style: theme.textTheme.bodySmall,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        title: PlayerTag(
+          player: r.author,
+          isMe: mine,
+          trailing: '${timeAgo(r.createdAt)}${r.isHidden ? ' · hidden' : ''}',
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 36),
+              child: StarRow(value: r.overall.toDouble(), size: 15),
+            ),
             if ((r.comment ?? '').isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 4, left: 36),
                 child: Text(r.comment!, style: theme.textTheme.bodyMedium),
               ),
             if (details.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 4, left: 36),
                 child: Text(details, style: theme.textTheme.bodySmall),
               ),
           ],

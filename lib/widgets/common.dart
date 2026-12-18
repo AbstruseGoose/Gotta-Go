@@ -262,11 +262,18 @@ String friendlyError(Object e) {
     'Only trusted contributors can move a pin',
     'Only moderators',
     'Admins only',
+    'Not enough points',
+    'You already own that',
+    'You haven\'t unlocked that item yet',
+    'That one comes with a role',
   ]) {
     if (s.contains(known)) return '$known.';
   }
   if (s.contains('duplicate key') && s.contains('reviews')) {
     return 'You\'ve already reviewed this bathroom.';
+  }
+  if (s.contains('profiles_username_lower_idx') || s.contains('username_format')) {
+    return 'That username is taken or not allowed.';
   }
   if (s.contains('Invalid login credentials')) return 'Wrong email or password.';
   if (s.contains('Email not confirmed')) {

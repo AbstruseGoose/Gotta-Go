@@ -85,7 +85,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
         comment: _comment.text,
       );
       await app.refreshUser();
-      if (mounted) context.pop(true);
+      if (!mounted) return;
+      showSnack(context, _existing ? 'Review updated' : 'Review posted · +5 points');
+      context.pop(true);
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
     } finally {

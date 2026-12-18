@@ -6,6 +6,7 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/player.dart';
 
 /// Moderator tools: the report queue, and (admins) user roles.
 class AdminScreen extends StatelessWidget {
@@ -168,7 +169,46 @@ class _UsersTabState extends State<_UsersTab> {
     try {
       await Repository.setUserRole(p.id, role);
       if (!mounted) return;
-      showSnack(context, '${p.displayName ?? 'User'} is now ${role.label.toLowerCase()}.');
+      showSnack(context, '${p.username} is now ${role.label.toLowerCase()}.');
+      _load();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    }
+  }
+
+  Future<void> _grant(Profile p) async {
+    final amount = TextEditingController(text: '50');
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Give points to ${p.username}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: amount,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Points (negative to take away)'),
+            ),
+            TextField(controller: note, decoration: const InputDecoration(labelText: 'Reason')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Give')),
+        ],
+      ),
+    );
+    final n = int.tryParse(amount.text.trim());
+    final reason = note.text.trim();
+    amount.dispose();
+    note.dispose();
+    if (ok != true || n == null || n == 0) return;
+    try {
+      await Repository.grantPoints(p.id, n, reason.isEmpty ? 'Bonus from GottaGo' : reason);
+      if (!mounted) return;
+      showSnack(context, '${n > 0 ? 'Gave' : 'Took'} ${n.abs()} points ${n > 0 ? 'to' : 'from'} ${p.username}.');
       _load();
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
@@ -186,7 +226,7 @@ class _UsersTabState extends State<_UsersTab> {
             controller: _search,
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search),
-              hintText: 'Search by display name',
+              hintText: 'Search by username',
               border: OutlineInputBorder(),
             ),
             onSubmitted: (_) => _load(),
@@ -199,18 +239,24 @@ class _UsersTabState extends State<_UsersTab> {
             itemBuilder: (context, i) {
               final p = _users[i];
               return ListTile(
-                title: Text(p.displayName ?? 'Anonymous'),
-                subtitle: Text('${p.role.label} · ${p.contributionCount} contributions'),
-                trailing: p.id == myId
-                    ? const Text('You')
-                    : PopupMenuButton<UserRole>(
-                        tooltip: 'Change role',
-                        onSelected: (r) => _setRole(p, r),
-                        itemBuilder: (context) => [
-                          for (final r in UserRole.values)
-                            CheckedPopupMenuItem(value: r, checked: r == p.role, child: Text(r.label)),
-                        ],
-                      ),
+                leading: AvatarView(avatar: p.avatar, size: 40),
+                title: Row(children: [
+                  Flexible(child: Text(p.username, overflow: TextOverflow.ellipsis)),
+                  RoleBadge(role: p.role),
+                ]),
+                subtitle: Text('${p.role.label} · ${p.contributionCount} contributions · '
+                    '${p.points} pts'),
+                trailing: PopupMenuButton<Object>(
+                  tooltip: 'Manage',
+                  onSelected: (v) => v is UserRole ? _setRole(p, v) : _grant(p),
+                  itemBuilder: (context) => [
+                    if (p.id != myId)
+                      for (final r in UserRole.values)
+                        CheckedPopupMenuItem<Object>(value: r, checked: r == p.role, child: Text(r.label)),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem<Object>(value: 'grant', child: Text('Give points…')),
+                  ],
+                ),
               );
             },
           ),

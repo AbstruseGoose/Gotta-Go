@@ -5,9 +5,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'screens/admin_screen.dart';
 import 'screens/auth_screen.dart';
+import 'screens/avatar_screen.dart';
 import 'screens/bathroom_screen.dart';
 import 'screens/edit_bathroom_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/leaderboard_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/review_screen.dart';
 import 'state/app_state.dart';
@@ -28,6 +30,8 @@ final _router = GoRouter(
     GoRoute(path: '/signin', builder: (_, _) => const AuthScreen()),
     GoRoute(path: '/me', builder: (_, _) => const ProfileScreen()),
     GoRoute(path: '/admin', builder: (_, _) => const AdminScreen()),
+    GoRoute(path: '/avatar', builder: (_, _) => const AvatarScreen()),
+    GoRoute(path: '/leaderboard', builder: (_, _) => const LeaderboardScreen()),
     GoRoute(
       path: '/b/:id',
       builder: (_, s) => BathroomScreen(id: s.pathParameters['id']!),
