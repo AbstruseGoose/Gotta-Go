@@ -1,0 +1,42 @@
+name: smoke-check
+on:
+  push:
+    branches: [flutter-rewrite]
+    paths: ['.github/smoke-run.txt']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: run
+        run: echo "id=$(cat .github/smoke-run.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with: { name: GottaGo-apk, path: apk, run-id: '${{ steps.run.outputs.id }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: GottaGo-web, path: site/Gotta-Go, run-id: '${{ steps.run.outputs.id }}', github-token: '${{ github.token }}' }
+      - name: Inspect APK
+        run: |
+          mkdir -p out
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          APK=$(ls apk/*.apk)
+          { ls -la $APK; $BT/aapt2 dump badging $APK | grep -E "package:|sdkVersion|targetSdk|uses-permission|application-label:|launchable"; $BT/apksigner verify --print-certs $APK; } > out/apk.txt 2>&1 || true
+      - name: Screenshot web
+        run: |
+          cd site && python3 -m http.server 8080 >/dev/null 2>&1 & sleep 2
+          for size in 412,915 1440,900; do
+            google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader \
+              --window-size=$size --virtual-time-budget=25000 --screenshot=out/web-${size/,/x}.png \
+              http://localhost:8080/Gotta-Go/ 2>/dev/null || true
+          done
+          google-chrome --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader \
+            --virtual-time-budget=20000 --enable-logging=stderr --v=0 --dump-dom http://localhost:8080/Gotta-Go/ > out/dom.html 2> out/console.txt || true
+          ls -la out
+      - name: Publish results
+        run: |
+          git config user.name smoke-bot; git config user.email actions@users.noreply.github.com
+          git checkout --orphan smoke-results
+          git rm -rfq . ; cp -r out/* . 2>/dev/null; rm -rf apk site out
+          git add -A; git commit -qm "smoke results"; git push -f origin smoke-results
