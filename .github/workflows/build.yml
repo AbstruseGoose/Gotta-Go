@@ -53,6 +53,20 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Check database (informational)
+        continue-on-error: true
+        run: |
+          URL=$(grep -A2 "supabaseUrl = String" lib/config.dart | grep -o "https://[^']*")
+          KEY=$(grep -A2 "supabaseKey = String" lib/config.dart | grep -o "sb_publishable_[^']*")
+          for t in bathrooms reviews profiles catalog_items point_events; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/$t?select=*&limit=1" -H "apikey: $KEY")
+            if [ "$code" = "200" ]; then echo "::notice::DB check: table $t OK"; else echo "::warning::DB check: table $t returned HTTP $code"; fi
+          done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/rest/v1/rpc/leaderboard" -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{"period":"all"}')
+          echo "::notice::DB check: leaderboard RPC HTTP $code"
+          b=$(curl -s "$URL/storage/v1/bucket/bathroom-photos" -H "apikey: $KEY" -o /dev/null -w '%{http_code}')
+          echo "::notice::DB check: photo bucket HTTP $b"
+
       - name: Signing (Play Store key, if configured)
         env:
           KEYSTORE_B64: ${{ secrets.GOTTAGO_KEYSTORE_BASE64 }}
