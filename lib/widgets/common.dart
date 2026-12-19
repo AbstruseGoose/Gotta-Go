@@ -239,7 +239,7 @@ class BathroomTile extends StatelessWidget {
       ),
       subtitle: Text(
         '$sub\n${b.reviewCount} review${b.reviewCount == 1 ? '' : 's'}'
-        '${b.has(Amenity.wheelchair_accessible) ? ' · ♿' : ''}'
+        '${b.has(Amenity.wheelchair_accessible) ? ' · accessible' : ''}'
         '${b.has(Amenity.changing_table) ? ' · changing table' : ''}',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,

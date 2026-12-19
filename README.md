@@ -24,32 +24,34 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
 - Roles: **user → trusted** (automatic at 10 contributions; can place pins by hand
   and move pins) **→ moderator → admin** (admins change roles in the app)
 
-### Players (v2)
+### Players (v2): Throne Builder + Flush Points
 
-Modelled on GasBuddy: contributing earns points, and points buy things.
+- **Usernames**: unique, 3–20 letters/numbers/_, chosen at sign-up.
+- **Avatars**: each player builds a 16-bit isometric bathroom around their throne
+  (Throne Builder: throne, seat, floor, walls, extras, 20 colours). The room, or a
+  close-up of the throne at small sizes, shows next to their username on every
+  review, photo and bathroom they add. Layers live in `assets/throne/`; the
+  catalogue is in `lib/avatar/throne.dart` and mirrored in `catalog_items` /
+  `throne_decor` in the database.
+  - Era thrones: Starlight '57 (40), Parlor Pull-Chain (50), Groovy '74 (100),
+    Orbit 3000 (150). Picking one brings its matching decor at the throne's price.
+  - The database refuses to save a look that needs more points than the player has.
+- **Flush Points** (lifetime, never spent): rate +1 (detailed +2); add a bathroom +1,
+  +1 with a photo, +1 with details. Bonuses: Fresh Check, First Flush, Status Report,
+  Helpful (3 helpful votes), Weekly Streak (+3). Guardrails: one rating per bathroom
+  per 30 days, only within ~150 m, a new bathroom's points stay pending until someone
+  else rates it or a moderator verifies it, 15 points a day max, points revoked when
+  a post is removed or hidden.
+- **Ranks**: Rookie 0 · Regular 10 · Inspector 25 · Connoisseur 50 · Royal Flush 100 ·
+  Throne Legend 150.
+- **Leaderboard**: week / month / all time, by confirmed points.
 
-- **Usernames**: unique, 3–20 letters/numbers/_, chosen at sign-up and changeable later.
-- **Toilet avatars**: every player picks a toilet, a colour, an add-on and a backdrop.
-  The avatar and username appear on every review, photo and bathroom they post, on
-  the leaderboard and in the app bar.
-  - Free: The Classic toilet; white, sky blue, bubblegum, mint; subway tile and night backdrops.
-  - Points (premium): era toilets — Holler Outhouse (1890s), Chamber Pot (1700s),
-    Victorian Pull-Chain (1880s), Art Deco (1920s), Roman Latrine (100 AD), Smart Throne
-    3000 (2020s), The Golden Throne (1000 pts); 70s/50s colours; plunger, TP tower,
-    rubber duck; truck stop, day spa and 60s wallpaper backdrops.
-  - Role-only: Fuzzy Seat Cover (trusted), Hall Pass Badge and Carpeted Bathroom
-    (moderators), Royal Flush Crown and Throne Room (admins). Losing a role takes the
-    item off automatically.
-- **Points**: add a bathroom +10, review +5, photo +5, a report a moderator confirms +2.
-  Each post earns once; deleting your own post takes its points back (cascades from a
-  moderator deleting a bathroom don't penalise other people's reviews). Admins can give
-  or take points from the Users tab.
-- **Leaderboard**: this week / this month / all time, by points earned (spending
-  doesn't lower your rank).
+### Look
 
-The catalogue lives in `public.avatar_items`: change prices, add items or retire them
-(`is_active = false`) with SQL. Adding an item needs its art in `lib/avatar/avatar_art.dart`
-under the same id.
+Pixel style from the Throne Builder design, in two modes: **Porcelain** (light) and
+**Onyx** (dark), or **Auto** to follow the phone. Switch from the app bar or
+My account → Look. Fonts: Press Start 2P and Pixelify Sans (SIL OFL, bundled in
+`assets/fonts`).
 
 Browsing needs no account. Adding, reviewing and uploading need an email sign-in.
 
@@ -100,11 +102,11 @@ What the database enforces (not just the app):
   or delete bathrooms or hide reviews and photos.
 - Photos upload to `bathroom-photos/<your user id>/…`, and you can only write
   into your own folder.
-- Points, unlocks and role-only avatar items are enforced in the database too:
-  players can't edit their balance or wear items they don't own.
+- Points and avatar unlocks are enforced in the database too: players can't edit
+  their points, verify their own bathrooms, or save a look they haven't earned.
 - RPCs used by the app: `bathrooms_in_view`, `nearby_bathrooms`,
-  `possible_duplicates`, `set_user_role`, `unlock_avatar_item`, `leaderboard`,
-  `username_available`, `grant_points`.
+  `possible_duplicates`, `set_user_role`, `leaderboard`, `username_available`,
+  `verify_bathroom`, `grant_points`, `avatar_min_points`.
 
 New schema changes go in new files under `supabase/migrations/` (timestamped). Don't
 edit the init file once it has been applied.
