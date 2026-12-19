@@ -15,6 +15,7 @@ import 'screens/review_screen.dart';
 import 'screens/throne_builder_screen.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
+import 'util/sfx.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,7 @@ Future<void> main() async {
     publishableKey: AppConfig.supabaseKey,
   );
   await themeController.load();
+  await Sfx.load();
   // A password-reset link signs the person in with a recovery session:
   // send them straight to "choose a new password".
   Supabase.instance.client.auth.onAuthStateChange.listen((event) {
