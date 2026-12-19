@@ -82,12 +82,22 @@ jobs:
           GOTTAGO_KEY_PASSWORD: ${{ secrets.GOTTAGO_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          if ! flutter build apk --release --build-number=${{ github.run_number }} 2>&1 | tee apk-build.log; then
+          # App version comes from pubspec.yaml (the part before '+').
+          VERSION=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*//')
+          # On a release tag, the tag must match pubspec, so a tag on the wrong commit fails loudly.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match pubspec.yaml version $VERSION. Bump pubspec and tag that commit."
+              exit 1
+            fi
+          fi
+          if ! flutter build apk --release --build-name="$VERSION" --build-number=${{ github.run_number }} 2>&1 | tee apk-build.log; then
             tail -60 apk-build.log | sed 's/^/::error::/'
             exit 1
           fi
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/GottaGo-${{ github.run_number }}.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/GottaGo-v$VERSION.apk"
           ls -la dist
 
       - name: Build web
