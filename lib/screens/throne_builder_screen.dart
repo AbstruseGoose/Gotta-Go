@@ -8,6 +8,7 @@ import '../avatar/throne_view.dart';
 import '../data/repository.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/sfx.dart';
 import '../widgets/common.dart';
 
 enum _Tab { throne, seat, floor, walls, extras }
@@ -42,10 +43,16 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
 
   void _flush() {
     _flushTimer?.cancel();
+    Sfx.flush();
     setState(() => _flushing = true);
     _flushTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _flushing = false);
     });
+  }
+
+  void _toggleLight() {
+    Sfx.click();
+    setState(() => _lightOn = !_lightOn);
   }
 
   void _set(ThroneConfig c) => setState(() => _draft = c);
@@ -91,7 +98,8 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
       const SizedBox(height: 10),
       Wrap(spacing: 10, runSpacing: 10, children: [
         _pixelButton('FLUSH', Palette.water, _flush),
-        _pixelButton('LIGHT', Palette.gold, () => setState(() => _lightOn = !_lightOn)),
+        _pixelButton('LIGHT', Palette.gold, _toggleLight),
+        _soundToggle(),
         _pixelButton('RESET TO FREE', Palette.of(context).surface, () => _set(ThroneConfig.basic)),
       ]),
       const SizedBox(height: 14),
@@ -128,9 +136,27 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                 Expanded(child: ListView(padding: const EdgeInsets.all(20), children: right)),
               ],
             )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-              children: [...left, const SizedBox(height: 18), ...right],
+          : Column(
+              children: [
+                _stickyPreview(draft, needed, points),
+                _tabStrip(),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
+                    children: [
+                      ..._sections(draft, points),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _pixelButton(
+                            'RESET TO FREE', Palette.of(context).surface, () => _set(ThroneConfig.basic)),
+                      ),
+                      const SizedBox(height: 16),
+                      _rankPanel(points),
+                    ],
+                  ),
+                ),
+              ],
             ),
     );
   }
@@ -139,9 +165,13 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
     return PixelBox(
       padding: EdgeInsets.zero,
       color: throneRoomBg,
-      child: AspectRatio(
-        aspectRatio: 480 / 450,
-        child: LayoutBuilder(
+      child: AspectRatio(aspectRatio: 480 / 450, child: _canvas(draft)),
+    );
+  }
+
+  /// The room itself: tap the throne to flush, the switch or lamp for the light.
+  Widget _canvas(ThroneConfig draft) {
+    return LayoutBuilder(
           builder: (context, box) {
             return GestureDetector(
               onTapUp: (d) {
@@ -149,7 +179,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                 final onSwitch = Rect.fromLTWH(289, 139, 36, 36).contains(a) ||
                     Rect.fromLTWH(296, 86, 46, 46).contains(a);
                 if (onSwitch) {
-                  setState(() => _lightOn = !_lightOn);
+                  _toggleLight();
                 } else if (Rect.fromLTWH(84, 100, 237, 202).contains(a)) {
                   _flush();
                 }
@@ -183,6 +213,135 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
               ),
             );
           },
+        );
+  }
+
+  /// Phone layout: the room stays pinned on screen while you edit below it.
+  Widget _stickyPreview(ThroneConfig draft, int needed, int points) {
+    final p = Palette.of(context);
+    final screen = MediaQuery.sizeOf(context);
+    final height = (screen.width * 450 / 480).clamp(180.0, screen.height * 0.38);
+    final ok = points >= needed;
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: throneRoomBg,
+        border: Border(bottom: BorderSide(color: p.border, width: 3)),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Center(child: AspectRatio(aspectRatio: 480 / 450, child: _canvas(draft))),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: PixelTag(
+              needed == 0 ? 'BASIC' : ok ? 'UNLOCKED' : 'NEEDS $needed PTS',
+              color: needed == 0 ? Palette.mint : ok ? Palette.gold : Palette.lavender,
+            ),
+          ),
+          Positioned(
+            left: 8,
+            bottom: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              color: const Color(0xCC12131F),
+              child: Text(
+                thrones[draft.throne]!.name,
+                style: const TextStyle(fontFamily: pixelBody, fontSize: 14, color: Color(0xFFF4EFE2)),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _iconButton(Icons.water_drop, 'Flush', Palette.water, _flush),
+                const SizedBox(height: 6),
+                _iconButton(_lightOn ? Icons.lightbulb : Icons.lightbulb_outline, 'Light switch',
+                    Palette.gold, _toggleLight),
+                const SizedBox(height: 6),
+                ValueListenableBuilder<bool>(
+                  valueListenable: Sfx.muted,
+                  builder: (context, muted, _) => _iconButton(
+                    muted ? Icons.volume_off : Icons.volume_up,
+                    muted ? 'Sound off' : 'Sound on',
+                    const Color(0xFFF4EFE2),
+                    () => Sfx.setMuted(!muted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _iconButton(IconData icon, String tooltip, Color color, VoidCallback onTap) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: color,
+        shape: const RoundedRectangleBorder(side: BorderSide(color: Color(0xFF1A1C2C), width: 3)),
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(icon, size: 20, color: const Color(0xFF1A1C2C), semanticLabel: tooltip),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _soundToggle() {
+    return ValueListenableBuilder<bool>(
+      valueListenable: Sfx.muted,
+      builder: (context, muted, _) => _pixelButton(
+        muted ? 'SOUND OFF' : 'SOUND ON',
+        Palette.of(context).surface,
+        () => Sfx.setMuted(!muted),
+      ),
+    );
+  }
+
+  /// Tabs in one scrollable row, right under the pinned room.
+  Widget _tabStrip() {
+    final p = Palette.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(bottom: BorderSide(color: p.border, width: 3)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            for (final t in _Tab.values)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Semantics(
+                  selected: _tab == t,
+                  button: true,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _tab == t ? Palette.gold : p.surfaceAlt,
+                      foregroundColor: _tab == t ? p.ink : p.text,
+                      minimumSize: const Size(44, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: () => setState(() => _tab = t),
+                    child: Text(t.name.toUpperCase()),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
