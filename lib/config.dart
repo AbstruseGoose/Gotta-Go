@@ -29,8 +29,27 @@ class AppConfig {
     defaultValue: '© OpenStreetMap contributors',
   );
 
-  /// Where a sign-up confirmation or password-reset email sends people back to.
-  static const authRedirectUrl = String.fromEnvironment('AUTH_REDIRECT_URL');
+  /// The web app (GitHub Pages).
+  static const webUrl = String.fromEnvironment(
+    'WEB_URL',
+    defaultValue: 'https://abstrusegoose.github.io/Gotta-Go/',
+  );
+
+  /// Where a sign-up confirmation email lands: a "you're confirmed" page.
+  /// Add it under Supabase → Authentication → URL Configuration → Redirect URLs.
+  static const confirmUrl = String.fromEnvironment(
+    'CONFIRM_URL',
+    defaultValue: 'https://abstrusegoose.github.io/Gotta-Go/confirmed.html',
+  );
+
+  /// Where a password-reset email lands: the web app, which opens the
+  /// "choose a new password" screen.
+  static const resetUrl = String.fromEnvironment(
+    'RESET_URL',
+    defaultValue: 'https://abstrusegoose.github.io/Gotta-Go/',
+  );
+
+  static const apkUrl = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest';
 
   static const photoBucket = 'bathroom-photos';
   static const packageName = 'com.abstrusenetworks.gotta_go';

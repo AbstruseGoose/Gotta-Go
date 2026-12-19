@@ -34,8 +34,6 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  String? get _redirect => AppConfig.authRedirectUrl.isEmpty ? null : AppConfig.authRedirectUrl;
-
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
     setState(() {
@@ -52,15 +50,15 @@ class _AuthScreenState extends State<AuthScreen> {
         final res = await db.auth.signUp(
           email: _email.text.trim(),
           password: _password.text,
-          emailRedirectTo: _redirect,
+          emailRedirectTo: AppConfig.confirmUrl,
           data: {'username': _name.text.trim()},
         );
         if (res.session == null) {
           if (!mounted) return;
           setState(() {
             _signUp = false;
-            _notice = 'Almost there — check ${_email.text.trim()} for a confirmation link, '
-                'then sign in here.';
+            _notice = 'Almost there! Check ${_email.text.trim()} for an email from GottaGo, tap '
+                '"Confirm", then come back here and sign in.';
           });
           return;
         }
@@ -83,8 +81,11 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
     try {
-      await db.auth.resetPasswordForEmail(email, redirectTo: _redirect);
-      if (mounted) setState(() => _notice = 'Password reset link sent to $email.');
+      await db.auth.resetPasswordForEmail(email, redirectTo: AppConfig.resetUrl);
+      if (mounted) {
+        setState(() => _notice = 'Reset link sent to $email. Open it on this phone or a computer '
+            'to choose a new password.');
+      }
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
     }

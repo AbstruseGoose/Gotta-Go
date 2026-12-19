@@ -10,6 +10,7 @@ import 'screens/edit_bathroom_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/leaderboard_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/reset_password_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/throne_builder_screen.dart';
 import 'state/app_state.dart';
@@ -22,11 +23,22 @@ Future<void> main() async {
     publishableKey: AppConfig.supabaseKey,
   );
   await themeController.load();
+  // A password-reset link signs the person in with a recovery session:
+  // send them straight to "choose a new password".
+  Supabase.instance.client.auth.onAuthStateChange.listen((event) {
+    if (event.event == AuthChangeEvent.passwordRecovery) {
+      _router.go('/reset-password');
+    }
+  });
   runApp(GottaGoApp(state: AppState()));
 }
 
 final _router = GoRouter(
+  // Auth links (email confirmation, password reset) arrive with tokens in the
+  // URL; anything the router doesn't know goes to the home screen.
+  errorBuilder: (_, _) => const HomeScreen(),
   routes: [
+    GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordScreen()),
     GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
     GoRoute(path: '/add', builder: (_, _) => const EditBathroomScreen()),
     GoRoute(path: '/signin', builder: (_, _) => const AuthScreen()),
