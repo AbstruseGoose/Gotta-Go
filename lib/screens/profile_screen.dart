@@ -1,9 +1,11 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../avatar/throne.dart';
 import '../data/repository.dart';
 import '../models.dart';
 import '../state/app_state.dart';
+import '../theme.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
 import '../widgets/player.dart';
@@ -78,6 +80,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final p = app.profile;
     final theme = Theme.of(context);
     final toTrusted = 10 - (p?.contributionCount ?? 0);
+    final rank = rankFor(p?.points ?? 0);
+    final next = nextRank(p?.points ?? 0);
 
     return Scaffold(
       appBar: AppBar(title: const Text('My account')),
@@ -91,7 +95,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   GestureDetector(
                     onTap: () => context.push('/avatar'),
-                    child: AvatarView(avatar: p?.avatar ?? const PlayerAvatar(), size: 96),
+                    child: AvatarView(avatar: p?.avatar ?? ThroneConfig.basic, size: 120),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -113,8 +117,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                         ]),
                         Text(app.role.label, style: theme.textTheme.bodyMedium),
-                        const SizedBox(height: 6),
-                        PointsPill(points: p?.points ?? 0),
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 8, runSpacing: 6, children: [
+                          PointsPill(points: p?.points ?? 0),
+                          RankTag(points: p?.points ?? 0),
+                        ]),
                       ],
                     ),
                   ),
@@ -129,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: FilledButton.icon(
                       onPressed: () => context.push('/avatar'),
                       icon: const Icon(Icons.checkroom),
-                      label: const Text('Customize throne'),
+                      label: const Text('THRONE BUILDER'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -137,20 +144,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () => context.push('/leaderboard'),
                       icon: const Icon(Icons.emoji_events_outlined),
-                      label: const Text('Leaderboard'),
+                      label: const Text('LEADERBOARD'),
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 8),
-            ListTile(
-              leading: const Icon(Icons.insights_outlined),
-              title: Text('${p?.contributionCount ?? 0} contributions · ${p?.lifetimePoints ?? 0} points earned'),
-              subtitle: app.role == UserRole.user && toTrusted > 0
-                  ? Text('$toTrusted more to become a Trusted contributor — unlocks the Fuzzy Seat Cover '
-                      'and placing pins by hand.')
-                  : null,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: PixelBox(
+                shadow: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(rank.name, style: theme.textTheme.titleMedium?.copyWith(color: Palette.gold)),
+                    const SizedBox(height: 4),
+                    Text('${p?.points ?? 0} lifetime points · ${p?.contributionCount ?? 0} contributions',
+                        style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      next == null
+                          ? 'Every throne unlocked.'
+                          : 'Next: ${next.name} at ${next.points} — ${next.unlocks}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    if (app.role == UserRole.user && toTrusted > 0) ...[
+                      const SizedBox(height: 4),
+                      Text('$toTrusted more contributions to become a Trusted contributor '
+                          '(place and move pins by hand).', style: theme.textTheme.bodySmall),
+                    ],
+                  ],
+                ),
+              ),
             ),
             if (app.role.isStaff)
               ListTile(
@@ -160,30 +186,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: () => context.push('/admin'),
               ),
             const Divider(),
-            _header('How to earn points'),
-            const ListTile(
-              dense: true,
-              leading: Icon(Icons.add_location_alt_outlined),
-              title: Text('Add a bathroom'),
-              trailing: Text('+10'),
+            _header('Flush Points'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text('Points are lifetime and never spent. Your total sets your rank, and each rank '
+                  'unlocks more of the Throne Builder.', style: theme.textTheme.bodySmall),
             ),
-            const ListTile(
-              dense: true,
-              leading: Icon(Icons.rate_review_outlined),
-              title: Text('Review a bathroom'),
-              trailing: Text('+5'),
-            ),
-            const ListTile(
-              dense: true,
-              leading: Icon(Icons.add_a_photo_outlined),
-              title: Text('Add a photo'),
-              trailing: Text('+5'),
-            ),
-            const ListTile(
-              dense: true,
-              leading: Icon(Icons.flag_outlined),
-              title: Text('Report a problem a moderator confirms'),
-              trailing: Text('+2'),
+            for (final (what, pts) in const [
+              ('Rate a bathroom (stars)', '+1'),
+              ('Detailed rating: stars + 3 more ratings, or a written review', '+2'),
+              ('Add a bathroom (GPS, on site)', '+1'),
+              ('…with a photo', '+1'),
+              ('…with details and a description', '+1'),
+              ('Fresh Check — rate a spot nobody rated in 30+ days', '+1'),
+              ('First Flush — first to rate someone\'s new add', '+1'),
+              ('Status Report — a report a moderator confirms', '+1'),
+              ('Helpful — 3 people mark your review helpful', '+1'),
+              ('Weekly Streak — rated in 4 weeks running', '+3'),
+            ])
+              ListTile(
+                dense: true,
+                title: Text(what, style: theme.textTheme.bodyMedium),
+                trailing: Text(pts,
+                    style: const TextStyle(fontFamily: pixelDisplay, fontSize: 10, color: Palette.good)),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                'Ratings count once per bathroom per 30 days, only within about 150 m. New bathrooms\' '
+                'points stay pending until someone else rates them. 15 points a day max. Points come '
+                'back off if a post is removed as fake.',
+                style: theme.textTheme.bodySmall,
+              ),
             ),
             const Divider(),
             _header('Points history'),
@@ -195,13 +229,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
               for (final h in _history.take(20))
                 ListTile(
                   dense: true,
-                  title: Text(h.note ?? h.reason),
-                  subtitle: Text(timeAgo(h.createdAt)),
+                  title: Text(h.note ?? h.kind,
+                      style: h.revoked
+                          ? theme.textTheme.bodyMedium?.copyWith(decoration: TextDecoration.lineThrough)
+                          : theme.textTheme.bodyMedium),
+                  subtitle: Text('${timeAgo(h.createdAt)}'
+                      '${h.pending ? ' · pending until someone rates it' : h.revoked ? ' · removed' : ''}'),
                   trailing: Text(
-                    h.amount > 0 ? '+${h.amount}' : '${h.amount}',
+                    h.points > 0 ? '+${h.points}' : '${h.points}',
                     style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: h.amount > 0 ? const Color(0xFF1E9E5A) : theme.colorScheme.error,
+                      fontFamily: pixelDisplay,
+                      fontSize: 10,
+                      color: h.revoked
+                          ? theme.colorScheme.onSurfaceVariant
+                          : h.pending
+                              ? Palette.lavender
+                              : h.points > 0
+                                  ? Palette.good
+                                  : theme.colorScheme.error,
                     ),
                   ),
                 ),
@@ -218,6 +263,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onTap: () => context.push('/b/${b.id}'),
                 ),
             const Divider(),
+            _header('Look'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: ValueListenableBuilder<ThemeMode>(
+                valueListenable: themeController,
+                builder: (context, mode, _) => SegmentedButton<ThemeMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: ThemeMode.light, label: Text('PORCELAIN')),
+                    ButtonSegment(value: ThemeMode.dark, label: Text('ONYX')),
+                    ButtonSegment(value: ThemeMode.system, label: Text('AUTO')),
+                  ],
+                  selected: {mode},
+                  onSelectionChanged: (m) => themeController.set(m.first),
+                ),
+              ),
+            ),
+            const Divider(),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('About GottaGo'),
@@ -225,7 +288,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 context: context,
                 applicationName: 'GottaGo',
                 applicationLegalese: 'Community-powered bathroom finder.\n'
-                    '© Abstruse Networks LLC. Map data © OpenStreetMap contributors.',
+                    '© Abstruse Networks LLC. Map data © OpenStreetMap contributors.\n'
+                    'Fonts: Press Start 2P and Pixelify Sans (SIL Open Font License).',
               ),
             ),
             ListTile(

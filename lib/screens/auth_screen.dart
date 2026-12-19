@@ -5,6 +5,7 @@ import '../config.dart';
 import '../data/repository.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/pixel.dart';
 import 'profile_screen.dart' show validateUsername;
 
 /// Email + password sign in / sign up. Pops `true` once signed in.
@@ -103,10 +104,10 @@ class _AuthScreenState extends State<AuthScreen> {
               padding: const EdgeInsets.all(24),
               shrinkWrap: true,
               children: [
-                Icon(Icons.wc, size: 56, color: theme.colorScheme.primary),
+                const Center(child: PixelToilet(size: 64)),
                 const SizedBox(height: 8),
                 Text(
-                  'Browsing is open to everyone. Sign in to add bathrooms, review, upload photos — and earn points to unlock new toilets for your avatar.',
+                  'Browsing is open to everyone. Sign in to add bathrooms and rate them — every point you earn unlocks more of your Throne Builder.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium,
                 ),

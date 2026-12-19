@@ -1,9 +1,12 @@
 -- =====================================================================
--- GottaGo — schema v2: players
---   * unique usernames (replace free-text display names)
---   * toilet avatars: model + colour + add-on + backdrop
---   * points (GasBuddy-style): earned for contributions, spent on unlocks
---   * points ledger for history and weekly / monthly leaderboards
+-- GottaGo — schema v2: players ("Flush Points" + Throne Builder)
+--   * unique usernames
+--   * Throne Builder avatar stored as JSON on the profile; the server
+--     refuses any look that needs more points than the player has
+--   * Flush Points: lifetime points (never spent) from point_events;
+--     your total sets your rank, ranks unlock builder items
+--   * new bathrooms' points stay pending until someone else rates them
+--     or a moderator verifies them; 15 points a day max; on-site only
 -- Run after 20261217000000_init.sql.
 -- =====================================================================
 
@@ -12,13 +15,11 @@
 -- ---------------------------------------------------------------------
 alter table public.profiles add column username text;
 
--- Turn any text into a valid username stem: letters, digits, underscore.
 create or replace function public.username_stem(raw text)
 returns text language sql immutable as $$
   select left(coalesce(nullif(regexp_replace(coalesce(raw, ''), '[^A-Za-z0-9_]', '', 'g'), ''), 'Flusher'), 16)
 $$;
 
--- A free username based on `raw`, adding digits if needed.
 create or replace function public.unique_username(raw text)
 returns text language plpgsql volatile set search_path = public as $$
 declare
@@ -34,373 +35,20 @@ begin
   return candidate;
 end $$;
 
--- Backfill anyone who signed up under v1.
 update public.profiles set username = public.unique_username(display_name) where username is null;
 
 alter table public.profiles
   alter column username set not null,
   add constraint username_format check (username ~ '^[A-Za-z0-9_]{3,20}$');
 create unique index profiles_username_lower_idx on public.profiles (lower(username));
-
 alter table public.profiles drop column display_name;
 
--- Is a username free? (Sign-up form checks before submitting.)
 create or replace function public.username_available(name text)
 returns boolean language sql stable security definer set search_path = public as $$
   select name ~ '^[A-Za-z0-9_]{3,20}$'
      and not exists (select 1 from public.profiles where lower(username) = lower(name))
 $$;
 
--- ---------------------------------------------------------------------
--- Avatar catalogue
--- ---------------------------------------------------------------------
-create type public.avatar_slot as enum ('model', 'color', 'addon', 'backdrop');
-create type public.unlock_method as enum ('free', 'points', 'role');
-
-create table public.avatar_items (
-  id            text primary key,           -- matches the art id in the app
-  slot          public.avatar_slot not null,
-  name          text not null,
-  era           text,                        -- "1890s", "100 AD" …
-  description   text,
-  unlock        public.unlock_method not null default 'points',
-  cost_points   integer not null default 0 check (cost_points >= 0),
-  required_role public.user_role,            -- for unlock = 'role'
-  sort_order    integer not null default 0,
-  is_active     boolean not null default true,
-  check ((unlock = 'role') = (required_role is not null))
-);
-
-insert into public.avatar_items (id, slot, name, era, description, unlock, cost_points, required_role, sort_order) values
-  -- Toilets (models)
-  ('classic',      'model', 'The Classic',          'Today',   'Trusty porcelain. Never lets you down.',                 'free',     0, null,  0),
-  ('outhouse',     'model', 'Holler Outhouse',      '1890s',   'Board-and-batten with the moon cut in the door.',        'points',  50, null, 10),
-  ('chamber_pot',  'model', 'Chamber Pot',          '1700s',   'Under the bed, out of sight. Mostly.',                   'points',  75, null, 20),
-  ('pull_chain',   'model', 'Victorian Pull-Chain', '1880s',   'High tank, brass chain, very proper.',                   'points', 100, null, 30),
-  ('deco',         'model', 'Art Deco Deluxe',      '1920s',   'Gold trim for the Gatsby in you.',                       'points', 150, null, 40),
-  ('roman',        'model', 'Roman Latrine',        '100 AD',  'Marble bench seating. Very social.',                     'points', 200, null, 50),
-  ('space_age',    'model', 'Smart Throne 3000',    '2020s',   'Heated seat, buttons, opinions.',                        'points', 300, null, 60),
-  ('golden',       'model', 'The Golden Throne',    'Legend',  'For those who have truly been everywhere.',              'points',1000, null, 70),
-  -- Colours
-  ('white',        'color', 'Porcelain White',      null,      null, 'free',    0, null,  0),
-  ('sky',          'color', 'Sky Blue',             null,      null, 'free',    0, null,  1),
-  ('pink',         'color', 'Bubblegum',            null,      null, 'free',    0, null,  2),
-  ('mint',         'color', 'Mint',                 null,      null, 'free',    0, null,  3),
-  ('avocado',      'color', 'Avocado',              '1970s',   'Straight out of a split-level.', 'points', 40, null, 10),
-  ('harvest_gold', 'color', 'Harvest Gold',         '1970s',   null, 'points', 40, null, 11),
-  ('seafoam',      'color', 'Seafoam',              '1950s',   null, 'points', 40, null, 12),
-  ('midnight',     'color', 'Midnight',             null,      null, 'points', 60, null, 13),
-  -- Add-ons
-  ('none',         'addon', 'Nothing',              null,      null, 'free',    0, null,  0),
-  ('plunger',      'addon', 'Trusty Plunger',       null,      'Always be prepared.', 'points', 30, null, 10),
-  ('tp_tower',     'addon', 'TP Tower',             '2020',    'Stocked up.',          'points', 30, null, 11),
-  ('rubber_duck',  'addon', 'Rubber Duck',          null,      'Moral support.',       'points', 40, null, 12),
-  ('fuzzy_seat',   'addon', 'Fuzzy Seat Cover',     '1970s',   'Trusted contributors only.', 'role', 0, 'trusted',   20),
-  ('hall_monitor', 'addon', 'Hall Pass Badge',      null,      'Moderators only.',           'role', 0, 'moderator', 21),
-  ('crown',        'addon', 'Royal Flush Crown',    null,      'Admins only.',               'role', 0, 'admin',     22),
-  -- Backdrops
-  ('tile',         'backdrop', 'Subway Tile',       null,      null, 'free',    0, null,  0),
-  ('night',        'backdrop', 'Midnight Run',      null,      null, 'free',    0, null,  1),
-  ('truck_stop',   'backdrop', 'Truck Stop',        null,      'You know the one.',    'points', 60, null, 10),
-  ('spa',          'backdrop', 'Day Spa',           null,      'Eucalyptus and calm.', 'points', 80, null, 11),
-  ('wallpaper',    'backdrop', 'Grandma''s Wallpaper', '1960s', null,                   'points', 80, null, 12),
-  ('carpeted',     'backdrop', 'Carpeted Bathroom', '1970s',   'Wall-to-wall shag. Moderators only.', 'role', 0, 'moderator', 20),
-  ('throne_room',  'backdrop', 'Throne Room',       null,      'Admins only.',                        'role', 0, 'admin',     21);
-
-alter table public.avatar_items enable row level security;
-create policy "catalogue readable" on public.avatar_items for select using (true);
-
--- ---------------------------------------------------------------------
--- Player columns on profiles
--- ---------------------------------------------------------------------
-alter table public.profiles
-  add column avatar_model    text not null default 'classic' references public.avatar_items (id),
-  add column avatar_color    text not null default 'white'   references public.avatar_items (id),
-  add column avatar_addon    text not null default 'none'    references public.avatar_items (id),
-  add column avatar_backdrop text not null default 'tile'    references public.avatar_items (id),
-  add column points          integer not null default 0,     -- spendable balance
-  add column lifetime_points integer not null default 0;     -- never goes down from spending
-
-create index profiles_lifetime_points_idx on public.profiles (lifetime_points desc);
-
--- Items a player has bought with points.
-create table public.user_unlocks (
-  user_id     uuid not null references public.profiles (id) on delete cascade,
-  item_id     text not null references public.avatar_items (id),
-  unlocked_at timestamptz not null default now(),
-  primary key (user_id, item_id)
-);
-
-alter table public.user_unlocks enable row level security;
-create policy "unlocks readable" on public.user_unlocks for select using (true);
--- No insert policy: unlocks only happen through unlock_avatar_item().
-
--- ---------------------------------------------------------------------
--- Points ledger
--- ---------------------------------------------------------------------
-create table public.points_ledger (
-  id          bigint generated always as identity primary key,
-  user_id     uuid not null references public.profiles (id) on delete cascade,
-  amount      integer not null,         -- +earned, -spent / clawed back
-  reason      text not null,            -- 'bathroom' | 'review' | 'photo' | 'report' | 'unlock' | 'clawback' | 'grant'
-  ref_id      text,                     -- what it was for
-  note        text,
-  created_at  timestamptz not null default now()
-);
-
-create index points_ledger_user_idx on public.points_ledger (user_id, created_at desc);
-create index points_ledger_created_idx on public.points_ledger (created_at);
--- One award per thing, so deleting and re-posting can't farm points.
-create unique index points_ledger_once_idx on public.points_ledger (user_id, reason, ref_id)
-  where reason in ('bathroom', 'review', 'photo', 'report');
-
-alter table public.points_ledger enable row level security;
-create policy "own ledger" on public.points_ledger
-  for select to authenticated using (user_id = auth.uid() or public.is_staff());
-
--- How many points each action earns.
-create or replace function public.points_for(reason text)
-returns integer language sql immutable as $$
-  select case reason
-    when 'bathroom' then 10
-    when 'review'   then 5
-    when 'photo'    then 5
-    when 'report'   then 2   -- a report a moderator marks resolved
-    else 0 end
-$$;
-
--- Add (or remove) points. Earned points also count toward lifetime_points.
-create or replace function public.award_points(
-  p_user uuid, p_amount integer, p_reason text, p_ref text default null, p_note text default null)
-returns boolean language plpgsql security definer set search_path = public as $$
-begin
-  if p_user is null or p_amount = 0 then return false; end if;
-  begin
-    insert into public.points_ledger (user_id, amount, reason, ref_id, note)
-    values (p_user, p_amount, p_reason, p_ref, p_note);
-  exception when unique_violation then
-    return false;  -- already awarded for this
-  end;
-  perform set_config('gottago.system_write', 'on', true);
-  update public.profiles
-     set points = points + p_amount,
-         lifetime_points = greatest(0, lifetime_points + case when p_reason = 'unlock' then 0 else p_amount end)
-   where id = p_user;
-  perform set_config('gottago.system_write', 'off', true);
-  return true;
-end $$;
-
--- ---------------------------------------------------------------------
--- Earning: replace v1's contribution trigger so it also awards points
--- ---------------------------------------------------------------------
-create or replace function public.bump_contribution()
-returns trigger language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid;
-  kind text;
-  label text;
-begin
-  if tg_table_name = 'bathrooms' then
-    uid := new.created_by; kind := 'bathroom'; label := 'Added ' || new.name;
-  elsif tg_table_name = 'reviews' then
-    uid := new.user_id; kind := 'review'; label := 'Reviewed a bathroom';
-  else
-    uid := new.user_id; kind := 'photo'; label := 'Added a photo';
-  end if;
-  if uid is null then return null; end if;
-
-  -- Only first-time contributions count (re-posting after a delete doesn't).
-  if public.award_points(uid, public.points_for(kind), kind, new.id::text, label) then
-    perform set_config('gottago.system_write', 'on', true);
-    update public.profiles
-       set contribution_count = contribution_count + 1,
-           role = case when role = 'user' and contribution_count + 1 >= 10
-                       then 'trusted'::public.user_role else role end
-     where id = uid;
-    perform set_config('gottago.system_write', 'off', true);
-  end if;
-  return null;
-end $$;
-
--- Deleting your own post takes its points back.
-create or replace function public.clawback_points()
-returns trigger language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid;
-  kind text;
-  earned integer;
-begin
-  if tg_table_name = 'bathrooms' then uid := old.created_by; kind := 'bathroom';
-  elsif tg_table_name = 'reviews' then uid := old.user_id; kind := 'review';
-  else uid := old.user_id; kind := 'photo';
-  end if;
-  -- Reviews/photos removed because their bathroom was deleted keep their points:
-  -- only the post that was actually deleted is clawed back.
-  if kind <> 'bathroom' then
-    if not exists (select 1 from public.bathrooms where id = old.bathroom_id) then
-      return null;
-    end if;
-  end if;
-  if uid is null then return null; end if;
-  select amount into earned from public.points_ledger
-   where user_id = uid and reason = kind and ref_id = old.id::text;
-  if earned is not null and earned > 0 then
-    insert into public.points_ledger (user_id, amount, reason, ref_id, note)
-    values (uid, -earned, 'clawback', old.id::text, 'Removed ' || kind);
-    perform set_config('gottago.system_write', 'on', true);
-    update public.profiles
-       set points = points - earned,
-           lifetime_points = greatest(0, lifetime_points - earned)
-     where id = uid;
-    perform set_config('gottago.system_write', 'off', true);
-  end if;
-  return null;
-end $$;
-
-create trigger bathrooms_clawback after delete on public.bathrooms
-  for each row execute function public.clawback_points();
-create trigger reviews_clawback after delete on public.reviews
-  for each row execute function public.clawback_points();
-create trigger photos_clawback after delete on public.photos
-  for each row execute function public.clawback_points();
-
--- A report that a moderator marks resolved earns its reporter points.
-create or replace function public.reward_report()
-returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  if new.status = 'resolved' and old.status is distinct from 'resolved' then
-    perform public.award_points(new.reporter_id, public.points_for('report'), 'report',
-                                new.id::text, 'Helpful report');
-  end if;
-  return null;
-end $$;
-
-create trigger reports_reward after update on public.reports
-  for each row execute function public.reward_report();
-
--- ---------------------------------------------------------------------
--- Using items
--- ---------------------------------------------------------------------
-create or replace function public.role_rank(r public.user_role)
-returns integer language sql immutable as $$
-  select case r when 'admin' then 4 when 'moderator' then 3 when 'trusted' then 2 else 1 end
-$$;
-
--- Can this player put this item on their avatar?
-create or replace function public.can_use_item(p_user uuid, p_item text)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from public.avatar_items i
-    left join public.profiles p on p.id = p_user
-    where i.id = p_item and i.is_active and (
-         i.unlock = 'free'
-      or (i.unlock = 'role'   and public.role_rank(p.role) >= public.role_rank(i.required_role))
-      or (i.unlock = 'points' and exists (select 1 from public.user_unlocks u
-                                          where u.user_id = p_user and u.item_id = p_item))
-    )
-  )
-$$;
-
--- Buy an item with points. Returns the new balance.
-create or replace function public.unlock_avatar_item(p_item text)
-returns integer language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  item public.avatar_items;
-  balance integer;
-begin
-  if uid is null then raise exception 'Sign in first'; end if;
-  select * into item from public.avatar_items where id = p_item and is_active;
-  if item is null then raise exception 'No such item'; end if;
-  if item.unlock = 'free' then raise exception 'That one is already free'; end if;
-  if item.unlock = 'role' then raise exception 'That one comes with a role and can''t be bought'; end if;
-  if exists (select 1 from public.user_unlocks where user_id = uid and item_id = p_item) then
-    raise exception 'You already own that';
-  end if;
-  select points into balance from public.profiles where id = uid for update;
-  if balance < item.cost_points then
-    raise exception 'Not enough points (need %, have %)', item.cost_points, balance;
-  end if;
-  insert into public.user_unlocks (user_id, item_id) values (uid, p_item);
-  perform public.award_points(uid, -item.cost_points, 'unlock', p_item, 'Unlocked ' || item.name);
-  return balance - item.cost_points;
-end $$;
-
--- Puts items a player can no longer use (e.g. after losing a role) back to defaults.
-create or replace function public.sanitize_avatar(p_user uuid)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  perform set_config('gottago.system_write', 'on', true);
-  update public.profiles p set
-    avatar_model    = case when public.can_use_item(p.id, p.avatar_model)    then p.avatar_model    else 'classic' end,
-    avatar_color    = case when public.can_use_item(p.id, p.avatar_color)    then p.avatar_color    else 'white'   end,
-    avatar_addon    = case when public.can_use_item(p.id, p.avatar_addon)    then p.avatar_addon    else 'none'    end,
-    avatar_backdrop = case when public.can_use_item(p.id, p.avatar_backdrop) then p.avatar_backdrop else 'tile'    end
-  where p.id = p_user;
-  perform set_config('gottago.system_write', 'off', true);
-end $$;
-
--- Profile guard v2: players edit their own username and avatar (only with items
--- they can use, each in the right slot); points, roles and counts are system-only.
-create or replace function public.guard_profile_update()
-returns trigger language plpgsql as $$
-begin
-  if auth.uid() is null or public.in_system_write() then
-    return new;
-  end if;
-  if not public.is_admin() then
-    new.role := old.role;
-    new.contribution_count := old.contribution_count;
-  end if;
-  new.points := old.points;
-  new.lifetime_points := old.lifetime_points;
-
-  if (new.avatar_model, new.avatar_color, new.avatar_addon, new.avatar_backdrop)
-     is distinct from (old.avatar_model, old.avatar_color, old.avatar_addon, old.avatar_backdrop) then
-    if not exists (select 1 from public.avatar_items where id = new.avatar_model and slot = 'model')
-       or not exists (select 1 from public.avatar_items where id = new.avatar_color and slot = 'color')
-       or not exists (select 1 from public.avatar_items where id = new.avatar_addon and slot = 'addon')
-       or not exists (select 1 from public.avatar_items where id = new.avatar_backdrop and slot = 'backdrop') then
-      raise exception 'That item doesn''t go in that slot';
-    end if;
-    if not (public.can_use_item(new.id, new.avatar_model) and public.can_use_item(new.id, new.avatar_color)
-            and public.can_use_item(new.id, new.avatar_addon) and public.can_use_item(new.id, new.avatar_backdrop)) then
-      raise exception 'You haven''t unlocked that item yet';
-    end if;
-  end if;
-  return new;
-end $$;
-
--- Admins changing roles also tidies up role-only items.
-create or replace function public.set_user_role(target uuid, new_role public.user_role)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if not public.is_admin() then
-    raise exception 'Admins only';
-  end if;
-  perform set_config('gottago.system_write', 'on', true);
-  update public.profiles set role = new_role where id = target;
-  perform set_config('gottago.system_write', 'off', true);
-  perform public.sanitize_avatar(target);
-end $$;
-
--- Admins can hand out points (contests, launch promos, apologies).
-create or replace function public.grant_points(target uuid, amount integer, note text default null)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if not public.is_admin() then raise exception 'Admins only'; end if;
-  insert into public.points_ledger (user_id, amount, reason, note) values (target, amount, 'grant', note);
-  perform set_config('gottago.system_write', 'on', true);
-  update public.profiles
-     set points = points + amount,
-         lifetime_points = greatest(0, lifetime_points + greatest(amount, 0))
-   where id = target;
-  perform set_config('gottago.system_write', 'off', true);
-end $$;
-
--- ---------------------------------------------------------------------
--- New sign-ups get a username
--- ---------------------------------------------------------------------
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
@@ -417,26 +65,591 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- Leaderboard
+-- Throne Builder catalogue
+--   slot: throne | color | seat | floor | walls | art
+--   An era throne brings its decor: any decor piece it names costs at
+--   most the throne's price (throne_decor).
+-- ---------------------------------------------------------------------
+create table public.catalog_items (
+  slot        text not null check (slot in ('throne', 'color', 'seat', 'floor', 'walls', 'art')),
+  id          text not null,
+  name        text not null,
+  note        text,
+  min_points  integer not null default 0 check (min_points >= 0),
+  sort_order  integer not null default 0,
+  primary key (slot, id)
+);
+
+insert into public.catalog_items (slot, id, name, note, min_points, sort_order) values
+  ('throne', 'classic',   'Classic Flush',     'Today',   0,   0),
+  ('throne', 'fifties',   'Starlight ''57',    '1950s',   40,  1),
+  ('throne', 'victorian', 'Parlor Pull-Chain', '1890s',   50,  2),
+  ('throne', 'seventies', 'Groovy ''74',       '1970s',   100, 3),
+  ('throne', 'space',     'Orbit 3000',        'Future',  150, 4),
+  ('color', 'white',     'Porcelain',    null, 0,   0),
+  ('color', 'mint',      'Mint',         null, 0,   1),
+  ('color', 'blush',     'Blush',        null, 0,   2),
+  ('color', 'sky',       'Sky',          null, 0,   3),
+  ('color', 'lilac',     'Lilac',        null, 0,   4),
+  ('color', 'butter',    'Butter',       null, 5,   5),
+  ('color', 'peach',     'Peach',        null, 5,   6),
+  ('color', 'teal',      'Teal',         null, 25,  7),
+  ('color', 'chrome',    'Chrome',       null, 25,  8),
+  ('color', 'ivory',     'Ivory',        null, 25,  9),
+  ('color', 'noir',      'Noir',         null, 25,  10),
+  ('color', 'walnut',    'Walnut',       null, 30,  11),
+  ('color', 'oak',       'Oak',          null, 30,  12),
+  ('color', 'tangerine', 'Tangerine',    null, 30,  13),
+  ('color', 'harvest',   'Harvest Gold', null, 30,  14),
+  ('color', 'flamingo',  'Flamingo',     null, 50,  15),
+  ('color', 'avocado',   'Avocado',      null, 50,  16),
+  ('color', 'forest',    'Parlor Green', null, 50,  17),
+  ('color', 'gold',      'Gold',         null, 100, 18),
+  ('color', 'neon',      'Neon',         null, 100, 19),
+  ('seat', 'standard', 'Standard Seat', 'Any colour',       0,   0),
+  ('seat', 'wood',     'Oak Seat',      'Wood grain',       30,  1),
+  ('seat', 'fuzzy',    'Fuzzy Cover',   'Plush lid + ring', 75,  2),
+  ('seat', 'gilded',   'Gilded Seat',   'Sparkle finish',   150, 3),
+  ('floor', 'plain',   'Plain',       'One colour',   0,   0),
+  ('floor', 'checker', 'Checker',     'Two-tone',     10,  1),
+  ('floor', 'planks',  'Wood Planks', 'Seams',        20,  2),
+  ('floor', 'tiles',   'Big Tile',    'Grout lines',  25,  3),
+  ('floor', 'diamond', 'Diamond',     'Two-tone',     35,  4),
+  ('floor', 'carpet',  'Shag Carpet', 'Wall to wall', 75,  5),
+  ('floor', 'grid',    'Neon Grid',   'Glow lines',   100, 6),
+  ('walls', 'plain',    'Plain',         'One colour',   0,   0),
+  ('walls', 'stripes',  'Stripes',       'Pinstripe',    10,  1),
+  ('walls', 'dots',     'Dots',          'Wallpaper',    20,  2),
+  ('walls', 'subway',   'Subway Tile',   'Full height',  25,  3),
+  ('walls', 'paneling', 'Wood Paneling', 'Den style',    40,  4),
+  ('walls', 'damask',   'Damask',        'Parlor paper', 50,  5),
+  ('walls', 'metal',    'Hull Plates',   'Riveted',      100, 6),
+  ('art', 'none',     'None',            'Bare wall',  0,   0),
+  ('art', 'gottago',  'Gotta Go Sign',   'House sign', 0,   1),
+  ('art', 'clock',    'Starburst Clock', '1950s',      40,  2),
+  ('art', 'portrait', 'Portrait',        '1890s',      50,  3),
+  ('art', 'sunburst', 'Sunburst Mirror', '1970s',      75,  4),
+  ('art', 'porthole', 'Porthole',        'Future',     100, 5);
+
+-- Decor that comes with each era throne. key = avatar field, value = item id.
+create table public.throne_decor (
+  throne_id text not null,
+  key       text not null,
+  value     text not null,
+  primary key (throne_id, key)
+);
+
+insert into public.throne_decor (throne_id, key, value) values
+  ('fifties', 'seat', 'standard'), ('fifties', 'seatColor', 'white'), ('fifties', 'floor', 'checker'),
+  ('fifties', 'floorColor', 'white'), ('fifties', 'floorAccent', 'noir'), ('fifties', 'walls', 'subway'),
+  ('fifties', 'wallColor', 'blush'), ('fifties', 'trimColor', 'noir'), ('fifties', 'wallArt', 'clock'),
+  ('victorian', 'seat', 'wood'), ('victorian', 'seatColor', 'oak'), ('victorian', 'floor', 'checker'),
+  ('victorian', 'floorColor', 'white'), ('victorian', 'floorAccent', 'noir'), ('victorian', 'walls', 'damask'),
+  ('victorian', 'wallColor', 'forest'), ('victorian', 'trimColor', 'walnut'), ('victorian', 'wallArt', 'portrait'),
+  ('seventies', 'seat', 'fuzzy'), ('seventies', 'seatColor', 'harvest'), ('seventies', 'floor', 'carpet'),
+  ('seventies', 'floorColor', 'tangerine'), ('seventies', 'walls', 'paneling'), ('seventies', 'wallColor', 'walnut'),
+  ('seventies', 'trimColor', 'harvest'), ('seventies', 'wallArt', 'sunburst'),
+  ('space', 'seat', 'gilded'), ('space', 'seatColor', 'gold'), ('space', 'floor', 'grid'),
+  ('space', 'floorColor', 'noir'), ('space', 'floorAccent', 'neon'), ('space', 'walls', 'metal'),
+  ('space', 'wallColor', 'chrome'), ('space', 'trimColor', 'noir'), ('space', 'wallArt', 'porthole');
+
+-- Each throne's own default colour (bundled at the throne's price too).
+create table public.throne_colors (throne_id text primary key, color text not null);
+insert into public.throne_colors values
+  ('classic', 'white'), ('fifties', 'flamingo'), ('victorian', 'ivory'), ('seventies', 'avocado'), ('space', 'white');
+
+alter table public.catalog_items enable row level security;
+alter table public.throne_decor enable row level security;
+alter table public.throne_colors enable row level security;
+create policy "catalog readable" on public.catalog_items for select using (true);
+create policy "decor readable" on public.throne_decor for select using (true);
+create policy "throne colors readable" on public.throne_colors for select using (true);
+
+-- Avatar field → catalogue slot.
+create or replace function public.avatar_slot(key text)
+returns text language sql immutable as $$
+  select case key
+    when 'throne' then 'throne' when 'seat' then 'seat' when 'floor' then 'floor'
+    when 'walls' then 'walls' when 'wallArt' then 'art'
+    when 'throneColor' then 'color' when 'seatColor' then 'color' when 'floorColor' then 'color'
+    when 'floorAccent' then 'color' when 'wallColor' then 'color' when 'trimColor' then 'color'
+  end
+$$;
+
+-- Points a whole look needs (the builder's `minPoints`). Null = invalid look.
+create or replace function public.avatar_min_points(cfg jsonb)
+returns integer language plpgsql stable set search_path = public as $$
+declare
+  throne text := cfg ->> 'throne';
+  throne_cost integer;
+  k text;
+  v text;
+  cost integer;
+  needed integer := 0;
+begin
+  select min_points into throne_cost from public.catalog_items where slot = 'throne' and id = throne;
+  if throne_cost is null then return null; end if;
+  needed := throne_cost;
+  foreach k in array array['seat', 'floor', 'walls', 'wallArt', 'throneColor', 'seatColor',
+                           'floorColor', 'floorAccent', 'wallColor', 'trimColor'] loop
+    v := cfg ->> k;
+    if v is null then return null; end if;
+    select min_points into cost from public.catalog_items where slot = public.avatar_slot(k) and id = v;
+    if cost is null then return null; end if;
+    -- The floor's pattern colour only matters for patterned floors.
+    if k = 'floorAccent' and (cfg ->> 'floor') in ('plain', 'carpet') then
+      cost := 0;
+    end if;
+    if exists (select 1 from public.throne_decor d where d.throne_id = throne and d.key = k and d.value = v)
+       or (k = 'throneColor' and exists (select 1 from public.throne_colors t where t.throne_id = throne and t.color = v)) then
+      cost := least(cost, throne_cost);
+    end if;
+    needed := greatest(needed, cost);
+  end loop;
+  return needed;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Player columns
+-- ---------------------------------------------------------------------
+alter table public.profiles
+  add column avatar jsonb not null default
+    '{"throne":"classic","throneColor":"mint","seat":"standard","seatColor":"white","floor":"plain","floorColor":"sky","floorAccent":"white","walls":"plain","wallColor":"lilac","trimColor":"white","wallArt":"gottago","accessories":true}'::jsonb,
+  add column points_total integer not null default 0;
+
+create index profiles_points_idx on public.profiles (points_total desc);
+
+-- Where the reviewer was when rating (on-site check). Sent by the app.
+alter table public.reviews
+  add column rated_lat double precision,
+  add column rated_lng double precision;
+
+-- Moderator verification confirms an add's pending points.
+alter table public.bathrooms add column verified_at timestamptz;
+
+-- Only moderators set verified_at (through verify_bathroom).
+create or replace function public.guard_bathroom_verified()
+returns trigger language plpgsql as $$
+begin
+  if auth.uid() is not null and not public.in_system_write() and not public.is_staff() then
+    if tg_op = 'INSERT' then
+      new.verified_at := null;
+    else
+      new.verified_at := old.verified_at;
+    end if;
+  end if;
+  return new;
+end $$;
+
+create trigger bathrooms_guard_verified before insert or update on public.bathrooms
+  for each row execute function public.guard_bathroom_verified();
+
+-- ---------------------------------------------------------------------
+-- Flush Points ledger
+-- ---------------------------------------------------------------------
+create table public.point_events (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  kind         text not null check (kind in (
+                 'rate', 'add', 'add_photo', 'add_details',
+                 'fresh_check', 'first_flush', 'status_report', 'helpful', 'streak', 'grant')),
+  bathroom_id  uuid references public.bathrooms (id) on delete set null,
+  ref_id       text,
+  points       integer not null,
+  status       text not null default 'confirmed' check (status in ('pending', 'confirmed', 'revoked')),
+  note         text,
+  created_at   timestamptz not null default now(),
+  confirmed_at timestamptz
+);
+
+create index point_events_user_idx on public.point_events (user_id, created_at desc);
+create index point_events_bathroom_idx on public.point_events (bathroom_id);
+create index point_events_created_idx on public.point_events (created_at);
+-- Each add bonus once per bathroom.
+create unique index point_events_add_once on public.point_events (user_id, kind, bathroom_id)
+  where kind in ('add', 'add_photo', 'add_details', 'first_flush');
+
+alter table public.point_events enable row level security;
+create policy "own events" on public.point_events
+  for select to authenticated using (user_id = auth.uid() or public.is_staff());
+
+create or replace function public.refresh_points_total(p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('gottago.system_write', 'on', true);
+  update public.profiles set points_total = coalesce((
+    select sum(points) from public.point_events where user_id = p_user and status = 'confirmed'), 0)
+  where id = p_user;
+  perform set_config('gottago.system_write', 'off', true);
+end $$;
+
+create or replace function public.on_point_event()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform public.refresh_points_total(coalesce(new.user_id, old.user_id));
+  return null;
+end $$;
+
+create trigger point_events_total after insert or update or delete on public.point_events
+  for each row execute function public.on_point_event();
+
+-- Award points, respecting the 15-a-day cap (pending counts toward it).
+-- Returns the points actually awarded (0 = nothing recorded).
+create or replace function public.award(
+  p_user uuid, p_kind text, p_points integer, p_bathroom uuid, p_ref text,
+  p_note text, p_pending boolean default false)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  today integer;
+  give integer;
+begin
+  if p_user is null or p_points <= 0 then return 0; end if;
+  if p_kind <> 'grant' then
+    select coalesce(sum(points), 0) into today from public.point_events
+     where user_id = p_user and status <> 'revoked' and kind <> 'grant'
+       and created_at >= date_trunc('day', now());
+    give := least(p_points, greatest(0, 15 - today));
+  else
+    give := p_points;
+  end if;
+  if give <= 0 then return 0; end if;
+  begin
+    insert into public.point_events (user_id, kind, bathroom_id, ref_id, points, status, note, confirmed_at)
+    values (p_user, p_kind, p_bathroom, p_ref, give,
+            case when p_pending then 'pending' else 'confirmed' end, p_note,
+            case when p_pending then null else now() end);
+  exception when unique_violation then
+    return 0;
+  end;
+  return give;
+end $$;
+
+-- Confirms an add's pending points.
+create or replace function public.confirm_add(p_bathroom uuid)
+returns void language sql security definer set search_path = public as $$
+  update public.point_events set status = 'confirmed', confirmed_at = now()
+   where bathroom_id = p_bathroom and status = 'pending'
+     and kind in ('add', 'add_photo', 'add_details');
+$$;
+
+-- Takes back points for a removed or fake post.
+create or replace function public.revoke_points(p_ref text, p_bathroom uuid default null)
+returns void language sql security definer set search_path = public as $$
+  update public.point_events set status = 'revoked'
+   where status <> 'revoked'
+     and (ref_id = p_ref or (p_bathroom is not null and bathroom_id = p_bathroom
+                             and kind in ('add', 'add_photo', 'add_details')));
+$$;
+
+-- ---------------------------------------------------------------------
+-- Earning: adding bathrooms (+1, +1 photo, +1 details), pending
+-- ---------------------------------------------------------------------
+create or replace function public.has_details(b public.bathrooms)
+returns boolean language sql immutable as $$
+  select char_length(coalesce(b.description, '')) >= 10 and (b.open_24h or char_length(coalesce(b.hours, '')) > 0)
+$$;
+
+create or replace function public.points_on_bathroom()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  pending boolean := new.verified_at is null;
+begin
+  if new.created_by is null then return null; end if;
+  if tg_op = 'INSERT' then
+    -- On-site only: GPS pins count, hand-placed ones don't.
+    if new.location_source = 'gps' then
+      perform public.award(new.created_by, 'add', 1, new.id, new.id::text, 'Added ' || new.name, pending);
+    end if;
+  end if;
+  if public.has_details(new) and exists (
+       select 1 from public.point_events where user_id = new.created_by and kind = 'add'
+         and bathroom_id = new.id and status <> 'revoked') then
+    perform public.award(new.created_by, 'add_details', 1, new.id, new.id::text,
+                         'Details for ' || new.name, pending);
+  end if;
+  if tg_op = 'UPDATE' and new.verified_at is not null and old.verified_at is null then
+    perform public.confirm_add(new.id);
+  end if;
+  return null;
+end $$;
+
+create trigger bathrooms_points after insert or update on public.bathrooms
+  for each row execute function public.points_on_bathroom();
+
+create or replace function public.points_on_photo()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  b public.bathrooms;
+begin
+  select * into b from public.bathrooms where id = new.bathroom_id;
+  if b.created_by = new.user_id and exists (
+       select 1 from public.point_events where user_id = new.user_id and kind = 'add'
+         and bathroom_id = b.id and status <> 'revoked') then
+    perform public.award(new.user_id, 'add_photo', 1, b.id, b.id::text,
+                         'Photo for ' || b.name, b.verified_at is null and exists (
+                           select 1 from public.point_events where bathroom_id = b.id
+                             and kind = 'add' and status = 'pending'));
+  end if;
+  return null;
+end $$;
+
+create trigger photos_points after insert on public.photos
+  for each row execute function public.points_on_photo();
+
+-- ---------------------------------------------------------------------
+-- Earning: rating (+1, detailed +2) and its bonuses
+-- ---------------------------------------------------------------------
+create or replace function public.points_on_review()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  b public.bathrooms;
+  detailed boolean;
+  sub_ratings integer;
+  prior_last timestamptz;
+  got integer;
+  weeks integer;
+begin
+  if new.is_hidden then return null; end if;
+  if tg_op = 'UPDATE' then
+    if (new.overall, new.cleanliness, new.smell, new.safety, new.supplies,
+        new.accessibility, new.crowding, new.comment)
+       is not distinct from (old.overall, old.cleanliness, old.smell, old.safety, old.supplies,
+        old.accessibility, old.crowding, old.comment) then
+      return null;
+    end if;
+  end if;
+  select * into b from public.bathrooms where id = new.bathroom_id;
+
+  -- On site: within about 150 m of the bathroom.
+  if new.rated_lat is null or new.rated_lng is null then return null; end if;
+  if extensions.st_distance(b.location,
+       extensions.st_setsrid(extensions.st_makepoint(new.rated_lng, new.rated_lat), 4326)::extensions.geography) > 150 then
+    return null;
+  end if;
+
+  -- One earning rating per bathroom per 30 days.
+  if exists (select 1 from public.point_events where user_id = new.user_id and kind = 'rate'
+               and bathroom_id = b.id and status <> 'revoked'
+               and created_at > now() - interval '30 days') then
+    return null;
+  end if;
+
+  -- When anyone else last rated it (before this rating).
+  select max(r.updated_at) into prior_last from public.reviews r
+   where r.bathroom_id = b.id and r.id <> new.id;
+
+  sub_ratings := num_nonnulls(new.cleanliness, new.smell, new.safety, new.supplies, new.accessibility, new.crowding);
+  detailed := sub_ratings >= 3 or char_length(coalesce(new.comment, '')) >= 20;
+  got := public.award(new.user_id, 'rate', case when detailed then 2 else 1 end, b.id, new.id::text,
+                      case when detailed then 'Detailed rating' else 'Rated' end || ' · ' || b.name);
+  if got = 0 then return null; end if;
+
+  -- Fresh Check: nobody had rated it in 30+ days.
+  if (prior_last is not null and prior_last < now() - interval '30 days')
+     or (prior_last is null and b.created_at < now() - interval '30 days') then
+    perform public.award(new.user_id, 'fresh_check', 1, b.id, new.id::text, 'Fresh Check · ' || b.name);
+  end if;
+
+  -- First Flush: first to rate someone else's new add; that also confirms the add.
+  if b.created_by is not null and b.created_by <> new.user_id then
+    if not exists (select 1 from public.point_events where kind = 'first_flush' and bathroom_id = b.id) then
+      perform public.award(new.user_id, 'first_flush', 1, b.id, new.id::text, 'First Flush · ' || b.name);
+    end if;
+    perform public.confirm_add(b.id);
+  end if;
+
+  -- Weekly Streak: rated in each of the last 4 weeks (this one included).
+  select count(distinct date_trunc('week', created_at)) into weeks from public.point_events
+   where user_id = new.user_id and kind = 'rate' and status <> 'revoked'
+     and created_at >= date_trunc('week', now()) - interval '3 weeks';
+  if weeks >= 4 and not exists (select 1 from public.point_events where user_id = new.user_id
+                                  and kind = 'streak' and created_at > now() - interval '28 days') then
+    perform public.award(new.user_id, 'streak', 3, null, null, '4-week streak');
+  end if;
+  return null;
+end $$;
+
+create trigger reviews_points after insert or update on public.reviews
+  for each row execute function public.points_on_review();
+
+-- ---------------------------------------------------------------------
+-- Helpful votes (+1 to the author at 3 votes, at most 5 a week)
+-- ---------------------------------------------------------------------
+create table public.review_votes (
+  review_id  uuid not null references public.reviews (id) on delete cascade,
+  user_id    uuid not null references public.profiles (id) on delete cascade default auth.uid(),
+  created_at timestamptz not null default now(),
+  primary key (review_id, user_id)
+);
+
+alter table public.review_votes enable row level security;
+create policy "votes readable" on public.review_votes for select using (true);
+create policy "vote as yourself" on public.review_votes
+  for insert to authenticated with check (user_id = auth.uid()
+    and not exists (select 1 from public.reviews r where r.id = review_id and r.user_id = auth.uid()));
+create policy "unvote" on public.review_votes
+  for delete to authenticated using (user_id = auth.uid());
+
+alter table public.reviews add column helpful_count integer not null default 0;
+
+create or replace function public.on_vote()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  rid uuid := coalesce(new.review_id, old.review_id);
+  r public.reviews;
+  n integer;
+begin
+  select count(*) into n from public.review_votes where review_id = rid;
+  perform set_config('gottago.system_write', 'on', true);
+  update public.reviews set helpful_count = n where id = rid returning * into r;
+  perform set_config('gottago.system_write', 'off', true);
+  if r.id is null then return null; end if;
+  if tg_op = 'INSERT' and n >= 3
+     and not exists (select 1 from public.point_events where kind = 'helpful' and ref_id = rid::text)
+     and (select count(*) from public.point_events where user_id = r.user_id and kind = 'helpful'
+            and created_at > now() - interval '7 days') < 5 then
+    perform public.award(r.user_id, 'helpful', 1, r.bathroom_id, rid::text, 'Review marked helpful');
+  end if;
+  return null;
+end $$;
+
+create trigger review_votes_count after insert or delete on public.review_votes
+  for each row execute function public.on_vote();
+
+-- Keep helpful_count system-only.
+create or replace function public.guard_review_helpful()
+returns trigger language plpgsql as $$
+begin
+  if auth.uid() is not null and not public.in_system_write() then
+    new.helpful_count := old.helpful_count;
+  end if;
+  return new;
+end $$;
+
+create trigger reviews_guard_helpful before update on public.reviews
+  for each row execute function public.guard_review_helpful();
+
+-- ---------------------------------------------------------------------
+-- Status Report: a report a moderator confirms (+1)
+-- ---------------------------------------------------------------------
+create or replace function public.reward_report()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'resolved' and old.status is distinct from 'resolved' then
+    perform public.award(new.reporter_id, 'status_report', 1, new.bathroom_id, new.id::text, 'Status report confirmed');
+  end if;
+  return null;
+end $$;
+
+create trigger reports_reward after update on public.reports
+  for each row execute function public.reward_report();
+
+-- ---------------------------------------------------------------------
+-- Taking points back: deleted / hidden posts
+-- ---------------------------------------------------------------------
+create or replace function public.revoke_on_delete()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_table_name = 'bathrooms' then
+    perform public.revoke_points(old.id::text, old.id);
+  elsif tg_table_name = 'reviews' then
+    -- Reviews removed because their bathroom was deleted keep their points.
+    if exists (select 1 from public.bathrooms where id = old.bathroom_id) then
+      perform public.revoke_points(old.id::text);
+    end if;
+  end if;
+  return null;
+end $$;
+
+create trigger bathrooms_revoke after delete on public.bathrooms
+  for each row execute function public.revoke_on_delete();
+create trigger reviews_revoke after delete on public.reviews
+  for each row execute function public.revoke_on_delete();
+
+create or replace function public.revoke_on_hide()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.is_hidden and not old.is_hidden then
+    perform public.revoke_points(new.id::text);
+  end if;
+  return null;
+end $$;
+
+create trigger reviews_revoke_hidden after update on public.reviews
+  for each row execute function public.revoke_on_hide();
+
+-- ---------------------------------------------------------------------
+-- Profile guard v2: points are system-only; avatar must be affordable
+-- ---------------------------------------------------------------------
+create or replace function public.guard_profile_update()
+returns trigger language plpgsql as $$
+declare
+  needed integer;
+begin
+  if auth.uid() is null or public.in_system_write() then
+    return new;
+  end if;
+  if not public.is_admin() then
+    new.role := old.role;
+    new.contribution_count := old.contribution_count;
+  end if;
+  new.points_total := old.points_total;
+  if new.avatar is distinct from old.avatar then
+    needed := public.avatar_min_points(new.avatar);
+    if needed is null then
+      raise exception 'That avatar has an item that doesn''t exist';
+    end if;
+    if needed > old.points_total then
+      raise exception 'That look needs % points (you have %)', needed, old.points_total;
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Staff tools
+-- ---------------------------------------------------------------------
+create or replace function public.verify_bathroom(p_bathroom uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_staff() then raise exception 'Only moderators can verify'; end if;
+  perform set_config('gottago.system_write', 'on', true);
+  update public.bathrooms set verified_at = now() where id = p_bathroom and verified_at is null;
+  perform set_config('gottago.system_write', 'off', true);
+  perform public.confirm_add(p_bathroom);
+end $$;
+
+create or replace function public.grant_points(target uuid, amount integer, note text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only'; end if;
+  if amount = 0 then return; end if;
+  if amount > 0 then
+    perform public.award(target, 'grant', amount, null, null, coalesce(note, 'Bonus'));
+  else
+    insert into public.point_events (user_id, kind, points, note, confirmed_at)
+    values (target, 'grant', amount, coalesce(note, 'Adjustment'), now());
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Leaderboard (confirmed points earned in the period)
 -- ---------------------------------------------------------------------
 create or replace function public.leaderboard(period text default 'week', max_results integer default 50)
-returns table (
-  user_id uuid, username text, role public.user_role,
-  avatar_model text, avatar_color text, avatar_addon text, avatar_backdrop text,
-  points bigint, rank bigint)
+returns table (user_id uuid, username text, role public.user_role, avatar jsonb,
+               points bigint, points_total integer, rank bigint)
 language sql stable security definer set search_path = public as $$
   with earned as (
-    select l.user_id, sum(l.amount) as pts
-    from public.points_ledger l
-    where l.reason <> 'unlock'
+    select e.user_id, sum(e.points) as pts
+    from public.point_events e
+    where e.status = 'confirmed'
       and (period = 'all'
-           or (period = 'week'  and l.created_at >= date_trunc('week', now()))
-           or (period = 'month' and l.created_at >= date_trunc('month', now())))
-    group by l.user_id
-    having sum(l.amount) > 0
+           or (period = 'week'  and e.created_at >= date_trunc('week', now()))
+           or (period = 'month' and e.created_at >= date_trunc('month', now())))
+    group by e.user_id
+    having sum(e.points) > 0
   )
-  select p.id, p.username, p.role, p.avatar_model, p.avatar_color, p.avatar_addon, p.avatar_backdrop,
-         e.pts, rank() over (order by e.pts desc)
+  select p.id, p.username, p.role, p.avatar, e.pts, p.points_total, rank() over (order by e.pts desc)
   from earned e join public.profiles p on p.id = e.user_id
   order by e.pts desc, p.username
   limit least(max_results, 200)
@@ -445,7 +658,11 @@ $$;
 -- ---------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------
-grant select on public.avatar_items, public.user_unlocks, public.points_ledger to anon, authenticated;
-grant execute on function public.leaderboard, public.username_available to anon, authenticated;
-grant execute on function public.unlock_avatar_item, public.grant_points to authenticated;
-revoke execute on function public.award_points, public.sanitize_avatar from anon, authenticated, public;
+grant select on public.catalog_items, public.throne_decor, public.throne_colors,
+  public.point_events, public.review_votes to anon, authenticated;
+grant insert, delete on public.review_votes to authenticated;
+grant execute on function public.leaderboard, public.username_available, public.avatar_min_points
+  to anon, authenticated;
+grant execute on function public.verify_bathroom, public.grant_points to authenticated;
+revoke execute on function public.award, public.confirm_add, public.revoke_points,
+  public.refresh_points_total from anon, authenticated, public;

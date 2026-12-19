@@ -26,6 +26,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
   bool _loading = true;
   String? _error;
   bool _uploading = false;
+  Set<String> _helpful = {};
 
   @override
   void initState() {
@@ -51,6 +52,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
         _photos = results[2] as List<Photo>;
         if (_b == null) _error = 'This bathroom isn\'t available.';
       });
+      final votes = await Repository.myHelpfulVotes(_reviews.map((r) => r.id));
+      if (mounted) setState(() => _helpful = votes);
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
@@ -122,7 +125,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
       final ext = name.contains('.') ? name.split('.').last : 'jpg';
       await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext);
       if (!mounted) return;
-      showSnack(context, 'Photo added · +5 points');
+      showSnack(context, 'Photo added. Thanks!');
       AppScope.read(context).refreshUser();
       _load();
     } catch (e) {
@@ -232,6 +235,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
                 case 'hide':
                   _modAction(() => Repository.setBathroomStatus(b.id, BathroomStatus.hidden),
                       'Hidden from everyone but moderators');
+                case 'verify':
+                  _modAction(() => Repository.verifyBathroom(b.id), 'Verified — the adder\'s points are confirmed');
                 case 'delete':
                   _delete();
               }
@@ -247,6 +252,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
                   const PopupMenuItem(value: 'reopen', child: Text('Make active')),
                 if (b.status != BathroomStatus.hidden)
                   const PopupMenuItem(value: 'hide', child: Text('Hide')),
+                if (b.verifiedAt == null)
+                  const PopupMenuItem(value: 'verify', child: Text('Verify (confirm adder\'s points)')),
                 const PopupMenuItem(value: 'delete', child: Text('Delete')),
               ],
             ],
@@ -540,6 +547,21 @@ class _BathroomScreenState extends State<BathroomScreen> {
     }
   }
 
+  Future<void> _toggleHelpful(Review r) async {
+    if (!await _requireSignIn() || !mounted) return;
+    final on = !_helpful.contains(r.id);
+    setState(() => on ? _helpful.add(r.id) : _helpful.remove(r.id));
+    try {
+      await Repository.setHelpful(r.id, on);
+      final fresh = await Repository.reviews(widget.id);
+      if (mounted) setState(() => _reviews = fresh);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => on ? _helpful.remove(r.id) : _helpful.add(r.id));
+      showSnack(context, friendlyError(e));
+    }
+  }
+
   Widget _reviewTile(Review r, String? uid, bool isStaff) {
     final theme = Theme.of(context);
     final mine = r.userId == uid;
@@ -573,6 +595,18 @@ class _BathroomScreenState extends State<BathroomScreen> {
                 padding: const EdgeInsets.only(top: 4, left: 36),
                 child: Text(details, style: theme.textTheme.bodySmall),
               ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 30),
+              child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: mine ? null : () => _toggleHelpful(r),
+                    icon: Icon(_helpful.contains(r.id) ? Icons.thumb_up : Icons.thumb_up_outlined, size: 16),
+                    label: Text(r.helpfulCount > 0 ? 'HELPFUL · ${r.helpfulCount}' : 'HELPFUL'),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         trailing: PopupMenuButton<String>(

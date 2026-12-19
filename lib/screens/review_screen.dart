@@ -75,8 +75,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
     setState(() => _saving = true);
     final app = AppScope.read(context);
+    final here = await app.locate(highAccuracy: true);
     try {
       await Repository.saveReview(
+        lat: here?.latitude,
+        lng: here?.longitude,
         bathroomId: widget.bathroomId,
         ratings: {
           for (final e in _ratings.entries)
@@ -84,9 +87,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
         },
         comment: _comment.text,
       );
+      if (!mounted) return;
+      final before = app.profile?.points ?? 0;
       await app.refreshUser();
       if (!mounted) return;
-      showSnack(context, _existing ? 'Review updated' : 'Review posted · +5 points');
+      final gained = (app.profile?.points ?? 0) - before;
+      showSnack(
+        context,
+        gained > 0
+            ? 'Rated! +$gained ${gained == 1 ? 'point' : 'points'}'
+            : here == null
+                ? 'Saved. Turn on location at the bathroom to earn points.'
+                : 'Saved. (Points: one rating per bathroom every 30 days, on site, 15 a day.)',
+      );
       context.pop(true);
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
@@ -121,7 +134,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(_bathroomName!, style: theme.textTheme.titleLarge),
                   ),
-                Text('Only “Overall” is required — rate whatever you noticed.',
+                Text('Only “Overall” is required. Rate it while you\'re there to earn points: +1, '
+                    'or +2 with three more ratings or a written review.',
                     style: theme.textTheme.bodySmall),
                 const SizedBox(height: 8),
                 for (final c in RatingCategory.values)

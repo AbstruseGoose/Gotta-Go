@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../avatar/throne.dart';
 import '../config.dart';
 import '../models.dart';
 
@@ -97,12 +98,16 @@ class Repository {
     required String bathroomId,
     required Map<RatingCategory, int> ratings,
     String? comment,
+    double? lat,
+    double? lng,
   }) async {
     final uid = db.auth.currentUser!.id;
     await db.from('reviews').upsert(
       {
         'bathroom_id': bathroomId,
         'user_id': uid,
+        'rated_lat': lat,
+        'rated_lng': lng,
         for (final c in RatingCategory.values) c.key: ratings[c],
         'comment': (comment == null || comment.trim().isEmpty) ? null : comment.trim(),
       },
@@ -264,32 +269,9 @@ class Repository {
 
   // ------------------------------------------------------------------ players
 
-  static Future<List<AvatarItem>> avatarCatalog() async {
-    final rows = await db
-        .from('avatar_items')
-        .select()
-        .eq('is_active', true)
-        .order('slot')
-        .order('sort_order');
-    return rows.map(AvatarItem.fromJson).toList();
-  }
-
-  static Future<Set<String>> myUnlocks() async {
-    final uid = db.auth.currentUser?.id;
-    if (uid == null) return {};
-    final rows = await db.from('user_unlocks').select('item_id').eq('user_id', uid);
-    return rows.map((r) => r['item_id'] as String).toSet();
-  }
-
-  /// Spends points on an item. Returns the new balance.
-  static Future<int> unlockAvatarItem(String itemId) async {
-    final balance = await db.rpc('unlock_avatar_item', params: {'p_item': itemId});
-    return (balance as num).toInt();
-  }
-
-  static Future<void> saveAvatar(PlayerAvatar avatar) async {
+  static Future<void> saveAvatar(ThroneConfig avatar) async {
     final uid = db.auth.currentUser!.id;
-    await db.from('profiles').update(avatar.toJson()).eq('id', uid);
+    await db.from('profiles').update({'avatar': avatar.toJson()}).eq('id', uid);
   }
 
   static Future<List<LeaderboardEntry>> leaderboard(String period) async {
@@ -301,12 +283,38 @@ class Repository {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return [];
     final rows = await db
-        .from('points_ledger')
+        .from('point_events')
         .select()
         .eq('user_id', uid)
         .order('created_at', ascending: false)
-        .limit(50);
+        .limit(60);
     return rows.map(PointsEntry.fromJson).toList();
+  }
+
+  // ------------------------------------------------------------ helpful votes
+
+  static Future<Set<String>> myHelpfulVotes(Iterable<String> reviewIds) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || reviewIds.isEmpty) return {};
+    final rows = await db
+        .from('review_votes')
+        .select('review_id')
+        .eq('user_id', uid)
+        .inFilter('review_id', reviewIds.toList());
+    return rows.map((r) => r['review_id'] as String).toSet();
+  }
+
+  static Future<void> setHelpful(String reviewId, bool helpful) async {
+    final uid = db.auth.currentUser!.id;
+    if (helpful) {
+      await db.from('review_votes').insert({'review_id': reviewId, 'user_id': uid});
+    } else {
+      await db.from('review_votes').delete().eq('review_id', reviewId).eq('user_id', uid);
+    }
+  }
+
+  static Future<void> verifyBathroom(String id) async {
+    await db.rpc('verify_bathroom', params: {'p_bathroom': id});
   }
 
   static Future<void> setUserRole(String userId, UserRole role) async {

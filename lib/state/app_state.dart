@@ -22,33 +22,38 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  late final StreamSubscription<AuthState> _authSub;
+  /// No Supabase connection (tests and screenshots).
+  AppState.offline({this.profile});
+
+  StreamSubscription<AuthState>? _authSub;
 
   Profile? profile;
   Set<String> favorites = {};
-  Set<String> unlocks = {};
-  List<AvatarItem> catalog = [];
+
   LatLng? location;
   double? locationAccuracy;
   String? locationError;
   bool locating = false;
 
-  User? get user => db.auth.currentUser;
-  bool get signedIn => user != null;
+  User? get user {
+    if (_authSub == null) return null;
+    return db.auth.currentUser;
+  }
+
+  bool get signedIn => user != null || (_authSub == null && profile != null);
   UserRole get role => profile?.role ?? UserRole.user;
 
   Future<void> refreshUser() async {
+    if (_authSub == null) return;
     if (!signedIn) {
       profile = null;
       favorites = {};
-      unlocks = {};
       notifyListeners();
       return;
     }
     try {
       profile = await Repository.myProfile();
       favorites = await Repository.favoriteIds();
-      unlocks = await Repository.myUnlocks();
     } catch (e) {
       debugPrint('refreshUser failed: $e');
     }
@@ -56,14 +61,6 @@ class AppState extends ChangeNotifier {
   }
 
   Player? get me => profile?.asPlayer;
-
-  Future<List<AvatarItem>> loadCatalog({bool force = false}) async {
-    if (catalog.isEmpty || force) {
-      catalog = await Repository.avatarCatalog();
-      notifyListeners();
-    }
-    return catalog;
-  }
 
   Future<void> toggleFavorite(String bathroomId) async {
     final makeFav = !favorites.contains(bathroomId);
@@ -123,7 +120,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
-    _authSub.cancel();
+    _authSub?.cancel();
     super.dispose();
   }
 }

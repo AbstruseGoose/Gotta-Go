@@ -5,14 +5,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'screens/admin_screen.dart';
 import 'screens/auth_screen.dart';
-import 'screens/avatar_screen.dart';
 import 'screens/bathroom_screen.dart';
 import 'screens/edit_bathroom_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/leaderboard_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/review_screen.dart';
+import 'screens/throne_builder_screen.dart';
 import 'state/app_state.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +21,7 @@ Future<void> main() async {
     url: AppConfig.supabaseUrl,
     publishableKey: AppConfig.supabaseKey,
   );
+  await themeController.load();
   runApp(GottaGoApp(state: AppState()));
 }
 
@@ -30,7 +32,7 @@ final _router = GoRouter(
     GoRoute(path: '/signin', builder: (_, _) => const AuthScreen()),
     GoRoute(path: '/me', builder: (_, _) => const ProfileScreen()),
     GoRoute(path: '/admin', builder: (_, _) => const AdminScreen()),
-    GoRoute(path: '/avatar', builder: (_, _) => const AvatarScreen()),
+    GoRoute(path: '/avatar', builder: (_, _) => const ThroneBuilderScreen()),
     GoRoute(path: '/leaderboard', builder: (_, _) => const LeaderboardScreen()),
     GoRoute(
       path: '/b/:id',
@@ -49,26 +51,8 @@ final _router = GoRouter(
   ],
 );
 
-const _seed = Color(0xFF0E7C86); // teal
-const _star = Color(0xFFF2A900); // amber
-
-ThemeData _theme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: _seed,
-    brightness: brightness,
-    tertiary: _star,
-  );
-  return ThemeData(
-    colorScheme: scheme,
-    useMaterial3: true,
-    appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
-      foregroundColor: scheme.onSurface,
-      centerTitle: false,
-    ),
-    chipTheme: const ChipThemeData(shape: StadiumBorder()),
-  );
-}
+final _porcelain = buildTheme(Palette.porcelain);
+final _onyx = buildTheme(Palette.onyx);
 
 class GottaGoApp extends StatelessWidget {
   const GottaGoApp({super.key, required this.state});
@@ -78,14 +62,18 @@ class GottaGoApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       state: state,
-      child: MaterialApp.router(
-        title: 'GottaGo',
-        debugShowCheckedModeBanner: false,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
-        routerConfig: _router,
-        // flutter_map's built-in widgets still use the legacy Material library.
-        builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: themeController,
+        builder: (context, mode, _) => MaterialApp.router(
+          title: 'GottaGo',
+          debugShowCheckedModeBanner: false,
+          theme: _porcelain,
+          darkTheme: _onyx,
+          themeMode: mode,
+          routerConfig: _router,
+          // flutter_map's built-in widgets still use the legacy Material library.
+          builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
+        ),
       ),
     );
   }

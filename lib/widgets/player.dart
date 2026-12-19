@@ -1,48 +1,32 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../avatar/avatar_art.dart';
+import '../avatar/throne.dart';
+import '../avatar/throne_view.dart';
 import '../models.dart';
+import '../theme.dart';
 
-final _svgCache = <PlayerAvatar, String>{};
-
-String _svgFor(PlayerAvatar a) => _svgCache.putIfAbsent(
-      a,
-      () => composeAvatarSvg(model: a.model, color: a.color, addon: a.addon, backdrop: a.backdrop),
-    );
-
-/// A player's toilet, in a circle.
+/// A player's Throne Builder room as a square pixel avatar.
+/// Small sizes show a close-up of the throne; large ones the whole room.
 class AvatarView extends StatelessWidget {
   const AvatarView({super.key, required this.avatar, this.size = 40, this.ring});
-  final PlayerAvatar avatar;
+  final ThroneConfig avatar;
   final double size;
 
-  /// Optional ring colour (e.g. to mark the signed-in player on a leaderboard).
+  /// Optional frame colour (e.g. gold for the signed-in player).
   final Color? ring;
 
   @override
   Widget build(BuildContext context) {
-    final pic = ClipOval(
-      child: SvgPicture.string(
-        _svgFor(avatar),
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
-      ),
-    );
-    return SizedBox(
+    final p = Palette.of(context);
+    final border = size >= 72 ? 3.0 : 2.0;
+    return Container(
       width: size,
       height: size,
-      child: ring == null
-          ? pic
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: ring!, width: size > 60 ? 4 : 2),
-              ),
-              child: Padding(padding: EdgeInsets.all(size > 60 ? 3 : 1.5), child: pic),
-            ),
+      decoration: BoxDecoration(
+        color: throneRoomBg,
+        border: Border.all(color: ring ?? p.border, width: border),
+      ),
+      child: ThroneView(config: avatar, closeUp: size < 120),
     );
   }
 }
@@ -56,16 +40,16 @@ class RoleBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (IconData? icon, Color color) = switch (role) {
-      UserRole.trusted => (Icons.verified, const Color(0xFF0E7C86)),
-      UserRole.moderator => (Icons.shield, const Color(0xFF3E6FB5)),
-      UserRole.admin => (Icons.workspace_premium, const Color(0xFFD4A017)),
+      UserRole.trusted => (Icons.verified, Palette.water),
+      UserRole.moderator => (Icons.shield, const Color(0xFF7E8BE0)),
+      UserRole.admin => (Icons.workspace_premium, Palette.gold),
       UserRole.user => (null, Colors.transparent),
     };
     if (icon == null) return const SizedBox.shrink();
     return Tooltip(
       message: role.label,
       child: Padding(
-        padding: const EdgeInsets.only(left: 3),
+        padding: const EdgeInsets.only(left: 4),
         child: Icon(icon, size: size, color: color),
       ),
     );
@@ -77,10 +61,11 @@ class PlayerTag extends StatelessWidget {
   const PlayerTag({
     super.key,
     required this.player,
-    this.avatarSize = 28,
+    this.avatarSize = 30,
     this.trailing,
     this.isMe = false,
     this.style,
+    this.showRank = false,
   });
 
   final Player? player;
@@ -88,6 +73,7 @@ class PlayerTag extends StatelessWidget {
   final String? trailing;
   final bool isMe;
   final TextStyle? style;
+  final bool showRank;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +82,7 @@ class PlayerTag extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AvatarView(avatar: p?.avatar ?? const PlayerAvatar(), size: avatarSize),
+        AvatarView(avatar: p?.avatar ?? ThroneConfig.basic, size: avatarSize),
         const SizedBox(width: 8),
         Flexible(
           child: Text(
@@ -106,20 +92,30 @@ class PlayerTag extends StatelessWidget {
           ),
         ),
         if (p != null) RoleBadge(role: p.role),
+        if (p != null && showRank) ...[
+          const SizedBox(width: 6),
+          RankTag(points: p.points),
+        ],
         if (trailing != null)
           Flexible(
-            child: Text(
-              ' · $trailing',
-              style: theme.textTheme.bodySmall,
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: Text(' · $trailing', style: theme.textTheme.bodySmall, overflow: TextOverflow.ellipsis),
           ),
       ],
     );
   }
 }
 
-/// Points pill, GasBuddy-style.
+/// "INSPECTOR"-style rank chip.
+class RankTag extends StatelessWidget {
+  const RankTag({super.key, required this.points});
+  final int points;
+
+  @override
+  Widget build(BuildContext context) =>
+      PixelTag(rankFor(points).name.toUpperCase(), color: Palette.gold, fontSize: 7);
+}
+
+/// Flush Points pill for the app bar and profile.
 class PointsPill extends StatelessWidget {
   const PointsPill({super.key, required this.points, this.onTap});
   final int points;
@@ -127,23 +123,17 @@ class PointsPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
     return Material(
-      color: scheme.tertiaryContainer,
-      shape: const StadiumBorder(),
+      color: Palette.gold,
+      shape: RoundedRectangleBorder(side: BorderSide(color: p.border, width: 2)),
       child: InkWell(
-        customBorder: const StadiumBorder(),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.stars_rounded, size: 18, color: scheme.onTertiaryContainer),
-              const SizedBox(width: 4),
-              Text('$points pts',
-                  style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onTertiaryContainer)),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Text(
+            '$points PTS',
+            style: TextStyle(fontFamily: pixelDisplay, fontSize: 9, color: p.ink, height: 1.2),
           ),
         ),
       ),

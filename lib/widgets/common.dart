@@ -1,14 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../theme.dart';
 import '../util/format.dart';
+import 'pixel.dart';
 
 /// Colour for a 1–5 rating: green good, amber middling, red bad, grey unrated.
 Color ratingColor(double? r) {
-  if (r == null) return const Color(0xFF8A94A0);
-  if (r >= 4) return const Color(0xFF1E9E5A);
-  if (r >= 3) return const Color(0xFFE0A100);
-  return const Color(0xFFD64545);
+  if (r == null) return const Color(0xFF8890B0);
+  if (r >= 4) return const Color(0xFF6FD39B);
+  if (r >= 3) return const Color(0xFFF2C14E);
+  return const Color(0xFFEF7B7B);
 }
 
 class StarRow extends StatelessWidget {
@@ -18,49 +20,19 @@ class StarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.tertiary;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 1; i <= 5; i++)
-          Icon(
-            value >= i
-                ? Icons.star_rounded
-                : value >= i - 0.5
-                    ? Icons.star_half_rounded
-                    : Icons.star_outline_rounded,
-            size: size,
-            color: color,
-          ),
-      ],
-    );
-  }
-}
-
-/// Tap-to-rate 1–5 stars. [value] 0 means unrated.
-class StarInput extends StatelessWidget {
-  const StarInput({super.key, required this.value, required this.onChanged, this.size = 34});
-  final int value;
-  final ValueChanged<int> onChanged;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.tertiary;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 1; i <= 5; i++)
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(width: size + 6, height: size + 6),
-            tooltip: '$i star${i == 1 ? '' : 's'}',
-            onPressed: () => onChanged(value == i ? 0 : i),
-            icon: Icon(
-              value >= i ? Icons.star_rounded : Icons.star_outline_rounded,
+          Padding(
+            padding: EdgeInsets.only(right: size * 0.12),
+            child: PixelStar(
               size: size,
-              color: color,
+              fill: value >= i
+                  ? StarFill.full
+                  : value >= i - 0.5
+                      ? StarFill.half
+                      : StarFill.empty,
             ),
           ),
       ],
@@ -68,7 +40,37 @@ class StarInput extends StatelessWidget {
   }
 }
 
-/// Small rounded score badge, e.g. "4.3".
+/// Tap-to-rate 1–5 pixel stars. [value] 0 means unrated.
+class StarInput extends StatelessWidget {
+  const StarInput({super.key, required this.value, required this.onChanged, this.size = 30});
+  final int value;
+  final ValueChanged<int> onChanged;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= 5; i++)
+          Semantics(
+            button: true,
+            label: '$i star${i == 1 ? '' : 's'}',
+            selected: value >= i,
+            child: InkWell(
+              onTap: () => onChanged(value == i ? 0 : i),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: PixelStar(size: size, fill: value >= i ? StarFill.full : StarFill.empty),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Square score badge, e.g. "4.3".
 class ScoreBadge extends StatelessWidget {
   const ScoreBadge({super.key, required this.rating, this.large = false});
   final double? rating;
@@ -76,24 +78,30 @@ class ScoreBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: large ? 12 : 8, vertical: large ? 6 : 3),
+      width: large ? 64 : 46,
+      height: large ? 56 : 40,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: ratingColor(rating),
-        borderRadius: BorderRadius.circular(large ? 12 : 8),
+        border: Border.all(color: p.border, width: large ? 3 : 2),
+        boxShadow: large ? [BoxShadow(color: p.shadow, offset: const Offset(3, 3))] : null,
       ),
       child: Text(
         formatRating(rating),
         style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-          fontSize: large ? 22 : 13,
+          fontFamily: pixelDisplay,
+          color: const Color(0xFF1A1C2C),
+          fontSize: large ? 15 : 11,
+          height: 1.2,
         ),
       ),
     );
   }
 }
 
+/// Segmented pixel bar for one rating category.
 class RatingBarRow extends StatelessWidget {
   const RatingBarRow({super.key, required this.label, required this.value});
   final String label;
@@ -102,26 +110,34 @@ class RatingBarRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final p = Palette.of(context);
+    final filled = value == null ? 0 : (value! * 2).round(); // 10 segments
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          SizedBox(width: 110, child: Text(label, style: theme.textTheme.bodyMedium)),
+          SizedBox(width: 112, child: Text(label, style: theme.textTheme.bodyMedium)),
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: value == null ? 0 : value! / 5,
-                minHeight: 8,
-                color: ratingColor(value),
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            child: Container(
+              height: 14,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(color: p.surfaceAlt, border: Border.all(color: p.border, width: 2)),
+              child: Row(
+                children: [
+                  for (var i = 0; i < 10; i++)
+                    Expanded(
+                      child: Container(
+                        margin: EdgeInsets.only(right: i == 9 ? 0 : 2),
+                        color: i < filled ? ratingColor(value) : Colors.transparent,
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
           SizedBox(
-            width: 36,
-            child: Text(formatRating(value),
-                textAlign: TextAlign.right, style: theme.textTheme.labelLarge),
+            width: 40,
+            child: Text(formatRating(value), textAlign: TextAlign.right, style: theme.textTheme.labelLarge),
           ),
         ],
       ),
@@ -129,7 +145,7 @@ class RatingBarRow extends StatelessWidget {
   }
 }
 
-/// Map marker: a teardrop pin coloured by rating.
+/// Map marker: a pixel pin coloured by rating.
 class BathroomPin extends StatelessWidget {
   const BathroomPin({super.key, required this.bathroom, this.selected = false});
   final Bathroom bathroom;
@@ -137,25 +153,11 @@ class BathroomPin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = bathroom.status == BathroomStatus.closed
-        ? const Color(0xFF5B6470)
-        : ratingColor(bathroom.overall);
-    final size = selected ? 46.0 : 36.0;
-    return Stack(
-      alignment: Alignment.topCenter,
-      children: [
-        Icon(Icons.location_on, size: size, color: color, shadows: const [
-          Shadow(blurRadius: 4, color: Color(0x55000000), offset: Offset(0, 1)),
-        ]),
-        Padding(
-          padding: EdgeInsets.only(top: size * 0.16),
-          child: Icon(
-            bathroom.status == BathroomStatus.closed ? Icons.block : Icons.wc,
-            size: size * 0.38,
-            color: Colors.white,
-          ),
-        ),
-      ],
+    final closed = bathroom.status == BathroomStatus.closed;
+    return PixelPin(
+      color: closed ? const Color(0xFF5B6470) : ratingColor(bathroom.overall),
+      size: selected ? 46 : 36,
+      blocked: closed,
     );
   }
 }

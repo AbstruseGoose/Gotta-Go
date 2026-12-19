@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gotta_go/avatar/avatar_art.dart';
+import 'package:gotta_go/avatar/throne.dart';
+import 'package:gotta_go/avatar/throne_view.dart';
 import 'package:gotta_go/models.dart';
 import 'package:gotta_go/util/format.dart';
 
@@ -32,40 +33,41 @@ void main() {
     expect(json.containsKey('avg_overall'), isFalse);
   });
 
-  test('every catalogue item has art', () {
-    const models = ['classic', 'outhouse', 'chamber_pot', 'pull_chain', 'deco', 'roman', 'space_age', 'golden'];
-    const colors = ['white', 'sky', 'pink', 'mint', 'avocado', 'harvest_gold', 'seafoam', 'midnight'];
-    const addons = ['none', 'plunger', 'tp_tower', 'rubber_duck', 'fuzzy_seat', 'hall_monitor', 'crown'];
-    const backdrops = ['tile', 'night', 'truck_stop', 'spa', 'wallpaper', 'carpeted', 'throne_room'];
-    for (final m in models) {
-      expect(modelArt.containsKey(m), isTrue, reason: m);
-      expect(modelAnchors.containsKey(m), isTrue, reason: m);
-    }
-    for (final c in colors) {
-      expect(avatarColors.containsKey(c), isTrue, reason: c);
-    }
-    for (final a in addons) {
-      expect(addonArt.containsKey(a) || seatAddonArt.containsKey(a) || topAddonArt.containsKey(a), isTrue,
-          reason: a);
-    }
-    for (final b in backdrops) {
-      expect(backdropArt.containsKey(b), isTrue, reason: b);
-    }
-    final svg = composeAvatarSvg(model: 'outhouse', color: 'avocado', addon: 'fuzzy_seat', backdrop: 'carpeted');
-    expect(svg, startsWith('<svg'));
-    expect(svg, isNot(contains('{{')));
+  test('throne config: bundles, min points and fallbacks', () {
+    expect(ThroneConfig.basic.minPoints, 0);
+    final fifties = ThroneConfig.basic.withThrone('fifties');
+    expect(fifties.throneColor, 'flamingo'); // costs 50 alone, bundled at 40
+    expect(fifties.minPoints, 40);
+    expect(fifties.copyWith({'walls': 'damask'}).minPoints, 50);
+    final space = ThroneConfig.basic.withThrone('space');
+    expect(space.minPoints, 150);
+    // Pattern colour doesn't count on a plain floor.
+    expect(ThroneConfig.basic.copyWith({'floorAccent': 'neon'}).minPoints, 0);
+    expect(ThroneConfig.basic.copyWith({'floor': 'checker', 'floorAccent': 'neon'}).minPoints, 100);
+    // Unknown ids fall back to the basic look.
+    final odd = ThroneConfig.fromJson({'throne': 'banana', 'seat': 'fuzzy'});
+    expect(odd.throne, 'classic');
+    expect(odd.seat, 'fuzzy');
+    expect(ThroneConfig.fromJson(fifties.toJson()), fifties);
   });
 
-  test('role items need the role; point items need an unlock', () {
-    const fuzzy = AvatarItem(
-        id: 'fuzzy_seat', slot: AvatarSlot.addon, name: 'Fuzzy', unlock: UnlockMethod.role,
-        requiredRole: UserRole.trusted);
-    const outhouse = AvatarItem(
-        id: 'outhouse', slot: AvatarSlot.model, name: 'Outhouse', unlock: UnlockMethod.points, costPoints: 50);
-    expect(fuzzy.usableBy(UserRole.user, {}), isFalse);
-    expect(fuzzy.usableBy(UserRole.trusted, {}), isTrue);
-    expect(fuzzy.usableBy(UserRole.admin, {}), isTrue);
-    expect(outhouse.usableBy(UserRole.admin, {}), isFalse);
-    expect(outhouse.usableBy(UserRole.user, {'outhouse'}), isTrue);
+  test('ranks', () {
+    expect(rankFor(0).name, 'Rookie');
+    expect(rankFor(24).name, 'Regular');
+    expect(rankFor(150).name, 'Throne Legend');
+    expect(nextRank(150), isNull);
+    expect(nextRank(60)!.name, 'Royal Flush');
+  });
+
+  test('every art layer the renderer needs is declared', () {
+    for (final t in thrones.keys) {
+      expect(ThroneArt.names, containsAll(['body_$t', 'body_mask_$t', 'det_$t']));
+    }
+    for (final w in walls.keys.where((w) => w != 'plain')) {
+      expect(ThroneArt.names, contains('wall_$w'));
+    }
+    for (final a in wallArt.keys.where((a) => a != 'none')) {
+      expect(ThroneArt.names, contains('art_$a'));
+    }
   });
 }

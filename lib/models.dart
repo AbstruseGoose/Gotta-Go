@@ -3,6 +3,8 @@
 
 import 'package:latlong2/latlong.dart';
 
+import 'avatar/throne.dart';
+
 double? _d(dynamic v) => v == null ? null : (v as num).toDouble();
 int? _i(dynamic v) => v == null ? null : (v as num).toInt();
 DateTime? _t(dynamic v) => v == null ? null : DateTime.parse(v as String);
@@ -119,6 +121,7 @@ class Bathroom {
     this.createdBy,
     this.createdAt,
     this.addedBy,
+    this.verifiedAt,
   });
 
   final String id;
@@ -142,6 +145,7 @@ class Bathroom {
   final String? createdBy;
   final DateTime? createdAt;
   final Player? addedBy;
+  final DateTime? verifiedAt;
 
   LatLng get point => LatLng(latitude, longitude);
   double? get overall => averages[RatingCategory.overall];
@@ -178,6 +182,7 @@ class Bathroom {
       createdBy: j['created_by'] as String?,
       createdAt: _t(j['created_at']),
       addedBy: Player.fromEmbed(j['profiles']),
+      verifiedAt: _t(j['verified_at']),
     );
   }
 
@@ -211,11 +216,13 @@ class Review {
     this.isHidden = false,
     this.author,
     this.createdAt,
+    this.helpfulCount = 0,
   });
 
   final String id;
   final String bathroomId;
   final String userId;
+  final int helpfulCount;
   final Map<RatingCategory, int> ratings;
   final String? comment;
   final bool isHidden;
@@ -236,6 +243,7 @@ class Review {
         isHidden: (j['is_hidden'] as bool?) ?? false,
         author: Player.fromEmbed(j['profiles']),
         createdAt: _t(j['created_at']),
+        helpfulCount: _i(j['helpful_count']) ?? 0,
       );
 }
 
@@ -261,73 +269,23 @@ class Photo {
   final bool isHidden;
 }
 
-/// What a player's toilet avatar is wearing. Ids match public.avatar_items.
-class PlayerAvatar {
-  const PlayerAvatar({
-    this.model = 'classic',
-    this.color = 'white',
-    this.addon = 'none',
-    this.backdrop = 'tile',
-  });
-
-  final String model;
-  final String color;
-  final String addon;
-  final String backdrop;
-
-  factory PlayerAvatar.fromJson(Map<String, dynamic> j) => PlayerAvatar(
-        model: (j['avatar_model'] as String?) ?? 'classic',
-        color: (j['avatar_color'] as String?) ?? 'white',
-        addon: (j['avatar_addon'] as String?) ?? 'none',
-        backdrop: (j['avatar_backdrop'] as String?) ?? 'tile',
-      );
-
-  Map<String, dynamic> toJson() => {
-        'avatar_model': model,
-        'avatar_color': color,
-        'avatar_addon': addon,
-        'avatar_backdrop': backdrop,
-      };
-
-  String slotValue(AvatarSlot slot) => switch (slot) {
-        AvatarSlot.model => model,
-        AvatarSlot.color => color,
-        AvatarSlot.addon => addon,
-        AvatarSlot.backdrop => backdrop,
-      };
-
-  PlayerAvatar withSlot(AvatarSlot slot, String id) => PlayerAvatar(
-        model: slot == AvatarSlot.model ? id : model,
-        color: slot == AvatarSlot.color ? id : color,
-        addon: slot == AvatarSlot.addon ? id : addon,
-        backdrop: slot == AvatarSlot.backdrop ? id : backdrop,
-      );
-
-  @override
-  bool operator ==(Object other) =>
-      other is PlayerAvatar &&
-      other.model == model &&
-      other.color == color &&
-      other.addon == addon &&
-      other.backdrop == backdrop;
-
-  @override
-  int get hashCode => Object.hash(model, color, addon, backdrop);
-}
-
 /// The public face of a player: shown on every review, photo and listing.
 class Player {
   const Player({
     required this.id,
     required this.username,
     this.role = UserRole.user,
-    this.avatar = const PlayerAvatar(),
+    this.avatar = ThroneConfig.basic,
+    this.points = 0,
   });
 
   final String id;
   final String username;
   final UserRole role;
-  final PlayerAvatar avatar;
+  final ThroneConfig avatar;
+  final int points;
+
+  Rank get rank => rankFor(points);
 
   /// Reads a PostgREST-embedded `profiles(...)` object, if present.
   static Player? fromEmbed(dynamic j) {
@@ -336,13 +294,14 @@ class Player {
       id: j['id'] as String,
       username: (j['username'] as String?) ?? 'someone',
       role: UserRole.parse(j['role'] as String?),
-      avatar: PlayerAvatar.fromJson(j),
+      avatar: ThroneConfig.fromJson(j['avatar']),
+      points: _i(j['points_total']) ?? 0,
     );
   }
 }
 
 /// Columns to embed wherever we show who posted something.
-const playerColumns = 'id, username, role, avatar_model, avatar_color, avatar_addon, avatar_backdrop';
+const playerColumns = 'id, username, role, avatar, points_total';
 
 class Profile {
   Profile({
@@ -351,8 +310,7 @@ class Profile {
     this.role = UserRole.user,
     this.contributionCount = 0,
     this.points = 0,
-    this.lifetimePoints = 0,
-    this.avatar = const PlayerAvatar(),
+    this.avatar = ThroneConfig.basic,
     this.createdAt,
   });
 
@@ -360,76 +318,24 @@ class Profile {
   final String username;
   final UserRole role;
   final int contributionCount;
+
+  /// Lifetime Flush Points (confirmed). Never spent.
   final int points;
-  final int lifetimePoints;
-  final PlayerAvatar avatar;
+  final ThroneConfig avatar;
   final DateTime? createdAt;
 
-  Player get asPlayer => Player(id: id, username: username, role: role, avatar: avatar);
+  Rank get rank => rankFor(points);
+  Player get asPlayer => Player(id: id, username: username, role: role, avatar: avatar, points: points);
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
         id: j['id'] as String,
         username: (j['username'] as String?) ?? 'someone',
         role: UserRole.parse(j['role'] as String?),
         contributionCount: _i(j['contribution_count']) ?? 0,
-        points: _i(j['points']) ?? 0,
-        lifetimePoints: _i(j['lifetime_points']) ?? 0,
-        avatar: PlayerAvatar.fromJson(j),
+        points: _i(j['points_total']) ?? 0,
+        avatar: ThroneConfig.fromJson(j['avatar']),
         createdAt: _t(j['created_at']),
       );
-}
-
-enum AvatarSlot {
-  model('Toilets'),
-  color('Colors'),
-  addon('Add-ons'),
-  backdrop('Backdrops');
-
-  const AvatarSlot(this.label);
-  final String label;
-}
-
-enum UnlockMethod { free, points, role }
-
-/// One entry in the avatar catalogue (public.avatar_items).
-class AvatarItem {
-  const AvatarItem({
-    required this.id,
-    required this.slot,
-    required this.name,
-    this.era,
-    this.description,
-    this.unlock = UnlockMethod.free,
-    this.costPoints = 0,
-    this.requiredRole,
-  });
-
-  final String id;
-  final AvatarSlot slot;
-  final String name;
-  final String? era;
-  final String? description;
-  final UnlockMethod unlock;
-  final int costPoints;
-  final UserRole? requiredRole;
-
-  factory AvatarItem.fromJson(Map<String, dynamic> j) => AvatarItem(
-        id: j['id'] as String,
-        slot: AvatarSlot.values.byName(j['slot'] as String),
-        name: j['name'] as String,
-        era: j['era'] as String?,
-        description: j['description'] as String?,
-        unlock: UnlockMethod.values.byName(j['unlock'] as String),
-        costPoints: _i(j['cost_points']) ?? 0,
-        requiredRole: j['required_role'] == null ? null : UserRole.parse(j['required_role'] as String),
-      );
-
-  /// Whether a player with [role] who owns [unlocked] can wear this.
-  bool usableBy(UserRole role, Set<String> unlocked) => switch (unlock) {
-        UnlockMethod.free => true,
-        UnlockMethod.role => role.index >= requiredRole!.index,
-        UnlockMethod.points => unlocked.contains(id),
-      };
 }
 
 class LeaderboardEntry {
@@ -443,23 +349,30 @@ class LeaderboardEntry {
           id: j['user_id'] as String,
           username: j['username'] as String,
           role: UserRole.parse(j['role'] as String?),
-          avatar: PlayerAvatar.fromJson(j),
+          avatar: ThroneConfig.fromJson(j['avatar']),
+          points: _i(j['points_total']) ?? 0,
         ),
         points: _i(j['points']) ?? 0,
         rank: _i(j['rank']) ?? 0,
       );
 }
 
+/// One line of a player's Flush Points history.
 class PointsEntry {
-  PointsEntry({required this.amount, required this.reason, this.note, this.createdAt});
-  final int amount;
-  final String reason;
+  PointsEntry({required this.points, required this.kind, required this.status, this.note, this.createdAt});
+  final int points;
+  final String kind;
+  final String status; // pending | confirmed | revoked
   final String? note;
   final DateTime? createdAt;
 
+  bool get pending => status == 'pending';
+  bool get revoked => status == 'revoked';
+
   factory PointsEntry.fromJson(Map<String, dynamic> j) => PointsEntry(
-        amount: _i(j['amount']) ?? 0,
-        reason: j['reason'] as String,
+        points: _i(j['points']) ?? 0,
+        kind: j['kind'] as String,
+        status: (j['status'] as String?) ?? 'confirmed',
         note: j['note'] as String?,
         createdAt: _t(j['created_at']),
       );

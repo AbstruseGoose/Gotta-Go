@@ -12,6 +12,8 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../theme.dart';
+import '../widgets/pixel.dart';
 import '../widgets/player.dart';
 
 enum SortBy {
@@ -160,7 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final newId = await context.push<String>('/add');
     if (newId != null && mounted) {
-      showSnack(context, 'Bathroom added · +10 points');
+      showSnack(context, 'Bathroom added! Your points unlock when someone else rates it.');
       _scheduleLoad(immediate: true);
       context.push('/b/$newId');
     }
@@ -181,7 +183,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('GottaGo', style: TextStyle(fontWeight: FontWeight.w800)),
+        titleSpacing: 12,
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PixelToilet(size: 28),
+            SizedBox(width: 10),
+            Text('GOTTA GO', style: TextStyle(fontFamily: pixelDisplay, fontSize: 13, color: Palette.gold)),
+          ],
+        ),
         actions: [
           if (app.role.isStaff)
             IconButton(
@@ -189,6 +199,14 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.shield_outlined),
               onPressed: () => context.push('/admin'),
             ),
+          IconButton(
+            tooltip: Theme.of(context).brightness == Brightness.dark ? 'Porcelain mode' : 'Onyx mode',
+            icon: Icon(Theme.of(context).brightness == Brightness.dark
+                ? Icons.light_mode_outlined
+                : Icons.dark_mode_outlined),
+            onPressed: () => themeController.set(
+                Theme.of(context).brightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark),
+          ),
           IconButton(
             tooltip: 'Leaderboard',
             icon: const Icon(Icons.emoji_events_outlined),
@@ -198,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
             PointsPill(points: app.profile!.points, onTap: () => context.push('/avatar')),
             IconButton(
               tooltip: 'My account',
-              icon: AvatarView(avatar: app.profile!.avatar, size: 34),
+              icon: AvatarView(avatar: app.profile!.avatar, size: 36),
               onPressed: () => context.push('/me'),
             ),
           ] else
@@ -217,7 +235,14 @@ class _HomeScreenState extends State<HomeScreen> {
       body: wide
           ? Row(
               children: [
-                SizedBox(width: 420, child: Material(elevation: 2, child: list)),
+                Container(
+                  width: 420,
+                  decoration: BoxDecoration(
+                    color: Palette.of(context).surface,
+                    border: Border(right: BorderSide(color: Palette.of(context).border, width: 3)),
+                  ),
+                  child: list,
+                ),
                 Expanded(child: map),
               ],
             )
@@ -231,10 +256,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   maxChildSize: 0.92,
                   snap: true,
                   snapSizes: const [0.12, 0.32, 0.92],
-                  builder: (context, scroll) => Material(
-                    elevation: 8,
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                    clipBehavior: Clip.antiAlias,
+                  builder: (context, scroll) => Container(
+                    decoration: BoxDecoration(
+                      color: Palette.of(context).surface,
+                      border: Border(top: BorderSide(color: Palette.of(context).border, width: 3)),
+                    ),
                     child: _buildList(visible, app, scrollController: scroll),
                   ),
                 ),
@@ -338,8 +364,8 @@ class _HomeScreenState extends State<HomeScreen> {
             left: 12,
             right: 64,
             top: 12,
-            child: Card(
-              elevation: 6,
+            child: PixelBox(
+              padding: EdgeInsets.zero,
               child: BathroomTile(
                 bathroom: selected,
                 distanceMeters: metersBetween(_reference, selected.point),
@@ -360,12 +386,9 @@ class _HomeScreenState extends State<HomeScreen> {
         Center(
           child: Container(
             margin: const EdgeInsets.only(top: 8, bottom: 4),
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.outlineVariant,
-              borderRadius: BorderRadius.circular(2),
-            ),
+            width: 40,
+            height: 6,
+            decoration: BoxDecoration(color: theme.colorScheme.outline),
           ),
         ),
       Padding(
@@ -381,6 +404,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             DropdownButton<SortBy>(
+              dropdownColor: theme.colorScheme.surface,
               value: _sort,
               underline: const SizedBox.shrink(),
               icon: const Icon(Icons.sort),
@@ -435,7 +459,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                const Icon(Icons.wc, size: 48),
+                const PixelToilet(size: 56),
                 const SizedBox(height: 8),
                 Text(
                   _bathrooms.isEmpty
