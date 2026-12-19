@@ -1,0 +1,276 @@
+/// Throne Builder catalogue and avatar config.
+///
+/// Mirrors the "16-bit bathroom cube avatar" design and the
+/// `catalog_items` / `throne_decor` tables in
+/// supabase/migrations/20261218000000_players.sql. Keep the three in step.
+library;
+
+import 'dart:ui' show Color;
+
+Color hex(String h) => Color(int.parse('FF${h.replaceFirst('#', '')}', radix: 16));
+
+class ThroneColor {
+  const ThroneColor(this.name, this.hexCode, this.cost);
+  final String name;
+  final String hexCode;
+  final int cost;
+  Color get color => hex(hexCode);
+}
+
+class CatalogEntry {
+  const CatalogEntry(this.name, this.note, this.cost);
+  final String name;
+  final String note;
+  final int cost;
+}
+
+class ThroneModel extends CatalogEntry {
+  const ThroneModel(super.name, super.note, super.cost, {required this.color, this.decor = const {}});
+  final String color;
+
+  /// Matching decor bundled with this throne: avatar key → item id.
+  final Map<String, String> decor;
+}
+
+class Rank {
+  const Rank(this.points, this.name, this.unlocks);
+  final int points;
+  final String name;
+  final String unlocks;
+}
+
+const ranks = <Rank>[
+  Rank(0, 'Rookie', 'Basic throne'),
+  Rank(10, 'Regular', 'Checker floor, stripes'),
+  Rank(25, 'Inspector', 'Subway, big tile, 4 colours'),
+  Rank(50, 'Connoisseur', 'Parlor Pull-Chain, damask'),
+  Rank(100, 'Royal Flush', "Groovy '74, neon, gold"),
+  Rank(150, 'Throne Legend', 'Orbit 3000, Gilded Seat'),
+];
+
+Rank rankFor(int points) => ranks.lastWhere((r) => points >= r.points);
+Rank? nextRank(int points) {
+  for (final r in ranks) {
+    if (r.points > points) return r;
+  }
+  return null;
+}
+
+const throneColors = <String, ThroneColor>{
+  'white': ThroneColor('Porcelain', '#f7f7f2', 0),
+  'mint': ThroneColor('Mint', '#b8e6c9', 0),
+  'blush': ThroneColor('Blush', '#f6c1cc', 0),
+  'sky': ThroneColor('Sky', '#bcdcf5', 0),
+  'lilac': ThroneColor('Lilac', '#d4c4ef', 0),
+  'butter': ThroneColor('Butter', '#f7e6a1', 5),
+  'peach': ThroneColor('Peach', '#f8cbab', 5),
+  'teal': ThroneColor('Teal', '#4fb3a9', 25),
+  'chrome': ThroneColor('Chrome', '#b9c2d3', 25),
+  'ivory': ThroneColor('Ivory', '#efe4c8', 25),
+  'noir': ThroneColor('Noir', '#3a3d52', 25),
+  'walnut': ThroneColor('Walnut', '#8a5a2b', 30),
+  'oak': ThroneColor('Oak', '#b0793f', 30),
+  'tangerine': ThroneColor('Tangerine', '#d9772b', 30),
+  'harvest': ThroneColor('Harvest Gold', '#d9a521', 30),
+  'flamingo': ThroneColor('Flamingo', '#f08fb0', 50),
+  'avocado': ThroneColor('Avocado', '#8a9a3b', 50),
+  'forest': ThroneColor('Parlor Green', '#2f5d50', 50),
+  'gold': ThroneColor('Gold', '#e8b64a', 100),
+  'neon': ThroneColor('Neon', '#4af2e0', 100),
+};
+
+const thrones = <String, ThroneModel>{
+  'classic': ThroneModel('Classic Flush', 'Today', 0, color: 'white'),
+  'fifties': ThroneModel("Starlight '57", '1950s', 40, color: 'flamingo', decor: {
+    'seat': 'standard', 'seatColor': 'white', 'floor': 'checker', 'floorColor': 'white',
+    'floorAccent': 'noir', 'walls': 'subway', 'wallColor': 'blush', 'trimColor': 'noir', 'wallArt': 'clock',
+  }),
+  'victorian': ThroneModel('Parlor Pull-Chain', '1890s', 50, color: 'ivory', decor: {
+    'seat': 'wood', 'seatColor': 'oak', 'floor': 'checker', 'floorColor': 'white',
+    'floorAccent': 'noir', 'walls': 'damask', 'wallColor': 'forest', 'trimColor': 'walnut', 'wallArt': 'portrait',
+  }),
+  'seventies': ThroneModel("Groovy '74", '1970s', 100, color: 'avocado', decor: {
+    'seat': 'fuzzy', 'seatColor': 'harvest', 'floor': 'carpet', 'floorColor': 'tangerine',
+    'walls': 'paneling', 'wallColor': 'walnut', 'trimColor': 'harvest', 'wallArt': 'sunburst',
+  }),
+  'space': ThroneModel('Orbit 3000', 'Future', 150, color: 'white', decor: {
+    'seat': 'gilded', 'seatColor': 'gold', 'floor': 'grid', 'floorColor': 'noir',
+    'floorAccent': 'neon', 'walls': 'metal', 'wallColor': 'chrome', 'trimColor': 'noir', 'wallArt': 'porthole',
+  }),
+};
+
+const seats = <String, CatalogEntry>{
+  'standard': CatalogEntry('Standard Seat', 'Any colour', 0),
+  'wood': CatalogEntry('Oak Seat', 'Wood grain', 30),
+  'fuzzy': CatalogEntry('Fuzzy Cover', 'Plush lid + ring', 75),
+  'gilded': CatalogEntry('Gilded Seat', 'Sparkle finish', 150),
+};
+
+const floors = <String, CatalogEntry>{
+  'plain': CatalogEntry('Plain', 'One colour', 0),
+  'checker': CatalogEntry('Checker', 'Two-tone', 10),
+  'planks': CatalogEntry('Wood Planks', 'Seams', 20),
+  'tiles': CatalogEntry('Big Tile', 'Grout lines', 25),
+  'diamond': CatalogEntry('Diamond', 'Two-tone', 35),
+  'carpet': CatalogEntry('Shag Carpet', 'Wall to wall', 75),
+  'grid': CatalogEntry('Neon Grid', 'Glow lines', 100),
+};
+
+/// Floors drawn with a second (accent) colour.
+const patternedFloors = {'checker', 'planks', 'tiles', 'diamond', 'grid'};
+
+const walls = <String, CatalogEntry>{
+  'plain': CatalogEntry('Plain', 'One colour', 0),
+  'stripes': CatalogEntry('Stripes', 'Pinstripe', 10),
+  'dots': CatalogEntry('Dots', 'Wallpaper', 20),
+  'subway': CatalogEntry('Subway Tile', 'Full height', 25),
+  'paneling': CatalogEntry('Wood Paneling', 'Den style', 40),
+  'damask': CatalogEntry('Damask', 'Parlor paper', 50),
+  'metal': CatalogEntry('Hull Plates', 'Riveted', 100),
+};
+
+const wallArt = <String, CatalogEntry>{
+  'none': CatalogEntry('None', 'Bare wall', 0),
+  'gottago': CatalogEntry('Gotta Go Sign', 'House sign', 0),
+  'clock': CatalogEntry('Starburst Clock', '1950s', 40),
+  'portrait': CatalogEntry('Portrait', '1890s', 50),
+  'sunburst': CatalogEntry('Sunburst Mirror', '1970s', 75),
+  'porthole': CatalogEntry('Porthole', 'Future', 100),
+};
+
+/// The colour fields of a config.
+const colorKeys = ['throneColor', 'seatColor', 'floorColor', 'floorAccent', 'wallColor', 'trimColor'];
+
+/// A player's whole look, stored as JSON on their profile.
+class ThroneConfig {
+  const ThroneConfig({
+    this.throne = 'classic',
+    this.throneColor = 'mint',
+    this.seat = 'standard',
+    this.seatColor = 'white',
+    this.floor = 'plain',
+    this.floorColor = 'sky',
+    this.floorAccent = 'white',
+    this.walls = 'plain',
+    this.wallColor = 'lilac',
+    this.trimColor = 'white',
+    this.wallArt = 'gottago',
+    this.accessories = true,
+  });
+
+  /// Everyone starts here (all free items).
+  static const basic = ThroneConfig();
+
+  final String throne;
+  final String throneColor;
+  final String seat;
+  final String seatColor;
+  final String floor;
+  final String floorColor;
+  final String floorAccent;
+  final String walls;
+  final String wallColor;
+  final String trimColor;
+  final String wallArt;
+  final bool accessories;
+
+  Map<String, dynamic> toJson() => {
+        'throne': throne,
+        'throneColor': throneColor,
+        'seat': seat,
+        'seatColor': seatColor,
+        'floor': floor,
+        'floorColor': floorColor,
+        'floorAccent': floorAccent,
+        'walls': walls,
+        'wallColor': wallColor,
+        'trimColor': trimColor,
+        'wallArt': wallArt,
+        'accessories': accessories,
+      };
+
+  String value(String key) => toJson()[key] as String;
+
+  /// Reads a stored config, falling back to the basic look for anything
+  /// unknown (e.g. an item retired from the catalogue).
+  factory ThroneConfig.fromJson(dynamic raw) {
+    if (raw is! Map) return basic;
+    String pick(String key, Map<String, Object> valid, String fallback) {
+      final v = raw[key];
+      return (v is String && valid.containsKey(v)) ? v : fallback;
+    }
+
+    const b = basic;
+    return ThroneConfig(
+      throne: pick('throne', thrones, b.throne),
+      throneColor: pick('throneColor', throneColors, b.throneColor),
+      seat: pick('seat', seats, b.seat),
+      seatColor: pick('seatColor', throneColors, b.seatColor),
+      floor: pick('floor', floors, b.floor),
+      floorColor: pick('floorColor', throneColors, b.floorColor),
+      floorAccent: pick('floorAccent', throneColors, b.floorAccent),
+      walls: pick('walls', ThroneConfigCatalog.walls, b.walls),
+      wallColor: pick('wallColor', throneColors, b.wallColor),
+      trimColor: pick('trimColor', throneColors, b.trimColor),
+      wallArt: pick('wallArt', ThroneConfigCatalog.art, b.wallArt),
+      accessories: raw['accessories'] is bool ? raw['accessories'] as bool : b.accessories,
+    );
+  }
+
+  ThroneConfig copyWith(Map<String, Object> changes) {
+    final j = toJson()..addAll(changes);
+    return ThroneConfig.fromJson(j);
+  }
+
+  /// Picking a throne also applies its colour and matching decor.
+  ThroneConfig withThrone(String id) {
+    final t = thrones[id]!;
+    return copyWith({'throne': id, 'throneColor': t.color, ...t.decor});
+  }
+
+  /// Points one item needs in this look: an era throne brings its own decor
+  /// at the throne's price.
+  int costOf(String key, String id, int cost) {
+    final t = thrones[throne]!;
+    if (t.decor[key] == id || (key == 'throneColor' && t.color == id)) {
+      return cost < t.cost ? cost : t.cost;
+    }
+    return cost;
+  }
+
+  /// Points the whole look needs (same rule as avatar_min_points in SQL).
+  int get minPoints {
+    var needed = thrones[throne]!.cost;
+    void take(String key, String id, int cost) {
+      final c = costOf(key, id, cost);
+      if (c > needed) needed = c;
+    }
+
+    take('seat', seat, seats[seat]!.cost);
+    take('floor', floor, floors[floor]!.cost);
+    take('walls', walls, ThroneConfigCatalog.walls[walls]!.cost);
+    take('wallArt', wallArt, ThroneConfigCatalog.art[wallArt]!.cost);
+    for (final k in colorKeys) {
+      if (k == 'floorAccent' && !patternedFloors.contains(floor)) continue;
+      final id = value(k);
+      take(k, id, throneColors[id]!.cost);
+    }
+    return needed;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ThroneConfig && other.toJson().toString() == toJson().toString();
+
+  @override
+  int get hashCode => toJson().toString().hashCode;
+}
+
+/// Name clash helpers (the config has fields called `walls` and `wallArt`).
+class ThroneConfigCatalog {
+  static const walls = _walls;
+  static const art = _art;
+}
+
+const _walls = walls;
+const _art = wallArt;

@@ -1,0 +1,220 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:material_ui/material_ui.dart';
+
+import 'throne.dart';
+
+/// Loads the pixel-art layers (assets/throne/*.png, 480×450 each) once.
+class ThroneArt {
+  static const names = [
+    'mask_floor', 'mask_checker', 'mask_tiles', 'mask_planks', 'mask_diamond', 'mask_grid',
+    'mask_wall', 'mask_trim', 'carpet', 'wall_pattern_shade', 'room_shading', 'room_frame',
+    'acc_back', 'acc_front', 'flush', 'dark_overlay', 'dark_lamp',
+    'seat_mask_std', 'seat_mask_fuzzy', 'seat_std', 'seat_fuzzy', 'seat_tex_wood', 'seat_tex_gilded',
+    'body_classic', 'body_fifties', 'body_victorian', 'body_seventies', 'body_space',
+    'body_mask_classic', 'body_mask_fifties', 'body_mask_victorian', 'body_mask_seventies', 'body_mask_space',
+    'det_classic', 'det_fifties', 'det_victorian', 'det_seventies', 'det_space',
+    'wall_stripes', 'wall_dots', 'wall_subway', 'wall_paneling', 'wall_damask', 'wall_metal',
+    'art_gottago', 'art_clock', 'art_portrait', 'art_sunburst', 'art_porthole',
+  ];
+
+  static Map<String, ui.Image>? _images;
+  static Future<Map<String, ui.Image>>? _loading;
+
+  static Map<String, ui.Image>? get ready => _images;
+
+  static Future<Map<String, ui.Image>> load() => _loading ??= _load();
+
+  static Future<Map<String, ui.Image>> _load() async {
+    final out = <String, ui.Image>{};
+    await Future.wait(names.map((n) async {
+      final data = await rootBundle.load('assets/throne/$n.png');
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      out[n] = (await codec.getNextFrame()).image;
+    }));
+    _images = out;
+    return out;
+  }
+}
+
+/// Canvas size of the art, and the throne close-up used for small avatars.
+const throneCanvas = Size(480, 450);
+const throneCrop = Rect.fromLTWH(60, 70, 290, 290);
+
+/// Default room background (the builder's panel colour).
+const throneRoomBg = Color(0xFF24263D);
+
+/// Draws a Throne Builder room.
+class ThroneView extends StatefulWidget {
+  const ThroneView({
+    super.key,
+    required this.config,
+    this.closeUp = false,
+    this.lightOn = true,
+    this.flushing = false,
+    this.background = throneRoomBg,
+  });
+
+  final ThroneConfig config;
+
+  /// Crop to the throne — for avatars on posts and lists.
+  final bool closeUp;
+  final bool lightOn;
+  final bool flushing;
+  final Color? background;
+
+  @override
+  State<ThroneView> createState() => _ThroneViewState();
+}
+
+class _ThroneViewState extends State<ThroneView> {
+  Map<String, ui.Image>? _images = ThroneArt.ready;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_images == null) {
+      ThroneArt.load().then((imgs) {
+        if (mounted) setState(() => _images = imgs);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final imgs = _images;
+    if (imgs == null) {
+      return ColoredBox(color: widget.background ?? Colors.transparent);
+    }
+    return CustomPaint(
+      painter: ThronePainter(
+        images: imgs,
+        config: widget.config,
+        closeUp: widget.closeUp,
+        lightOn: widget.lightOn,
+        flushing: widget.flushing,
+        background: widget.background,
+      ),
+      size: Size.infinite,
+    );
+  }
+}
+
+class ThronePainter extends CustomPainter {
+  ThronePainter({
+    required this.images,
+    required this.config,
+    this.closeUp = false,
+    this.lightOn = true,
+    this.flushing = false,
+    this.background,
+  });
+
+  final Map<String, ui.Image> images;
+  final ThroneConfig config;
+  final bool closeUp;
+  final bool lightOn;
+  final bool flushing;
+  final Color? background;
+
+  static const _floorMasks = {
+    'checker': 'mask_checker',
+    'planks': 'mask_planks',
+    'tiles': 'mask_tiles',
+    'diamond': 'mask_diamond',
+    'grid': 'mask_grid',
+  };
+
+  /// Maps a point in widget coordinates to art coordinates (480×450 space).
+  static Offset toArt(Offset local, Size size, {bool closeUp = false}) {
+    final src = closeUp ? throneCrop : Offset.zero & throneCanvas;
+    final scale = math.min(size.width / src.width, size.height / src.height);
+    final dx = (size.width - src.width * scale) / 2;
+    final dy = (size.height - src.height * scale) / 2;
+    return Offset((local.dx - dx) / scale + src.left, (local.dy - dy) / scale + src.top);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final src = closeUp ? throneCrop : Offset.zero & throneCanvas;
+    final scale = math.min(size.width / src.width, size.height / src.height);
+    final c = config;
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    if (background != null) canvas.drawRect(Offset.zero & size, Paint()..color = background!);
+    canvas.translate((size.width - src.width * scale) / 2, (size.height - src.height * scale) / 2);
+    canvas.scale(scale);
+    canvas.translate(-src.left, -src.top);
+
+    final art = Offset.zero & throneCanvas;
+    // One layer so the multiply passes only blend with the room itself.
+    canvas.saveLayer(art, Paint());
+    if (background != null) canvas.drawRect(art, Paint()..color = background!);
+
+    void img(String name) {
+      final i = images[name];
+      if (i != null) canvas.drawImage(i, Offset.zero, Paint()..filterQuality = FilterQuality.none);
+    }
+
+    Paint tint(String colorId) => Paint()
+      ..filterQuality = FilterQuality.none
+      ..colorFilter = ColorFilter.mode(
+          (throneColors[colorId] ?? throneColors['white']!).color, BlendMode.srcIn);
+
+    void solid(String mask, String colorId) {
+      final i = images[mask];
+      if (i != null) canvas.drawImage(i, Offset.zero, tint(colorId));
+    }
+
+    void multiply(String mask, String colorId) {
+      final i = images[mask];
+      if (i != null) canvas.drawImage(i, Offset.zero, tint(colorId)..blendMode = BlendMode.multiply);
+    }
+
+    // Floor
+    solid('mask_floor', c.floorColor);
+    final pattern = _floorMasks[c.floor];
+    if (pattern != null) solid(pattern, c.floorAccent);
+    if (c.floor == 'carpet') img('carpet');
+    // Walls
+    solid('mask_wall', c.wallColor);
+    solid('mask_trim', c.trimColor);
+    if (c.walls != 'plain') {
+      img('wall_pattern_shade');
+      img('wall_${c.walls}');
+    }
+    img('room_shading');
+    img('room_frame');
+    if (c.wallArt != 'none') img('art_${c.wallArt}');
+    if (c.accessories) img('acc_back');
+    // Throne
+    img('body_${c.throne}');
+    multiply('body_mask_${c.throne}', c.throneColor);
+    img('det_${c.throne}');
+    // Seat
+    final fuzzy = c.seat == 'fuzzy';
+    img(fuzzy ? 'seat_fuzzy' : 'seat_std');
+    multiply(fuzzy ? 'seat_mask_fuzzy' : 'seat_mask_std', c.seatColor);
+    if (c.seat == 'wood' || c.seat == 'gilded') img('seat_tex_${c.seat}');
+    if (c.accessories) img('acc_front');
+    if (flushing) img('flush');
+    if (!lightOn) {
+      img('dark_overlay');
+      img('dark_lamp');
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(ThronePainter old) =>
+      old.config != config ||
+      old.closeUp != closeUp ||
+      old.lightOn != lightOn ||
+      old.flushing != flushing ||
+      old.background != background ||
+      old.images != images;
+}

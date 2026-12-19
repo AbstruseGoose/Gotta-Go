@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email confirmed · GottaGo</title>
+  <meta name="description" content="Your GottaGo account is confirmed.">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <style>
+    @font-face { font-family: "Press Start 2P"; src: url("assets/assets/fonts/PressStart2P-Regular.ttf") format("truetype"); font-display: swap; }
+    @font-face { font-family: "Pixelify Sans"; src: url("assets/assets/fonts/PixelifySans-Variable.ttf") format("truetype"); font-display: swap; }
+    :root {
+      --bg: #f7f7f2; --panel: #ffffff; --text: #1a1c2c; --muted: #5b6070; --border: #1a1c2c; --shadow: #1a1c2c;
+      --gold: #f2c14e; --mint: #b8e6c9; --ink: #1a1c2c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0e0f14; --panel: #191a22; --text: #f4efe2; --muted: #a6acc2; --border: #000; --shadow: #000; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: var(--bg); color: var(--text); padding: 24px;
+      font-family: "Pixelify Sans", system-ui, sans-serif; font-size: 18px; line-height: 1.4;
+    }
+    main {
+      width: 100%; max-width: 440px; background: var(--panel); border: 3px solid var(--border);
+      box-shadow: 6px 6px 0 var(--shadow); padding: 28px 24px; text-align: center;
+    }
+    .brand { font-family: "Press Start 2P", monospace; font-size: 13px; color: var(--gold); letter-spacing: 1px; }
+    .check {
+      width: 64px; height: 64px; margin: 22px auto 18px; background: var(--mint); border: 3px solid var(--border);
+      display: grid; place-items: center; font-family: "Press Start 2P", monospace; font-size: 22px; color: var(--ink);
+    }
+    h1 { font-family: "Press Start 2P", monospace; font-size: 17px; line-height: 1.5; margin: 0 0 14px; }
+    p { margin: 0 0 12px; }
+    .muted { color: var(--muted); font-size: 16px; }
+    .steps { text-align: left; margin: 18px 0 22px; padding: 14px 16px; border: 3px solid var(--border); }
+    .steps li { margin: 4px 0; }
+    .btn {
+      display: block; margin: 10px 0 0; padding: 14px 12px; border: 3px solid var(--border); text-decoration: none;
+      font-family: "Press Start 2P", monospace; font-size: 11px; color: var(--ink); background: var(--gold);
+    }
+    .btn.alt { background: var(--panel); color: var(--text); }
+    .btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+    .error .check { background: #ef7b7b; }
+  </style>
+</head>
+<body>
+  <main id="ok">
+    <div class="brand">GOTTA GO</div>
+    <div class="check" aria-hidden="true">✓</div>
+    <h1>You're confirmed!</h1>
+    <p>Your GottaGo account is ready.</p>
+    <ol class="steps">
+      <li>Go back to the GottaGo app.</li>
+      <li>Sign in with the email and password you just made.</li>
+      <li>Find a bathroom, rate it, and start building your throne.</li>
+    </ol>
+    <a class="btn" href="./">Open GottaGo on the web</a>
+    <a class="btn alt" href="https://github.com/AbstruseGoose/Gotta-Go/releases/latest">Get the Android app</a>
+    <p class="muted" style="margin-top:16px">You can close this tab.</p>
+  </main>
+
+  <main id="err" class="error" hidden>
+    <div class="brand">GOTTA GO</div>
+    <div class="check" aria-hidden="true">!</div>
+    <h1>That link didn't work</h1>
+    <p id="err-text">The confirmation link has expired or was already used.</p>
+    <p class="muted">Try signing in. If the app says your email isn't confirmed, sign up again to get a fresh link.</p>
+    <a class="btn" href="./">Open GottaGo on the web</a>
+  </main>
+
+  <script>
+    // Supabase reports problems in the URL (?error=… or #error=…).
+    (function () {
+      var raw = (location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, '');
+      var params = new URLSearchParams(raw);
+      var err = params.get('error_description') || params.get('error');
+      if (err) {
+        document.getElementById('ok').hidden = true;
+        document.getElementById('err').hidden = false;
+        if (/expired/i.test(err)) {
+          document.getElementById('err-text').textContent = 'That confirmation link has expired.';
+        }
+      }
+      // Don't leave tokens sitting in the address bar.
+      if (location.hash) history.replaceState(null, '', location.pathname);
+    })();
+  </script>
+</body>
+</html>
