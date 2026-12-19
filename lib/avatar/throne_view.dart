@@ -149,7 +149,7 @@ class ThronePainter extends CustomPainter {
     canvas.scale(scale);
     canvas.translate(-src.left, -src.top);
 
-    const art = Offset.zero & throneCanvas;
+    final art = Offset.zero & throneCanvas;
     // One layer so the multiply passes only blend with the room itself.
     canvas.saveLayer(art, Paint());
     if (background != null) canvas.drawRect(art, Paint()..color = background!);
