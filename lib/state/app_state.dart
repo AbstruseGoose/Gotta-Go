@@ -23,12 +23,17 @@ class AppState extends ChangeNotifier {
   }
 
   /// No Supabase connection (tests and screenshots).
-  AppState.offline({this.profile});
+  AppState.offline({this.profile, Set<String>? owned}) {
+    if (owned != null) this.owned = owned;
+  }
 
   StreamSubscription<AuthState>? _authSub;
 
   Profile? profile;
   Set<String> favorites = {};
+
+  /// Shop items the player owns ('slot:id').
+  Set<String> owned = {};
 
   LatLng? location;
   double? locationAccuracy;
@@ -48,12 +53,14 @@ class AppState extends ChangeNotifier {
     if (!signedIn) {
       profile = null;
       favorites = {};
+      owned = {};
       notifyListeners();
       return;
     }
     try {
       profile = await Repository.myProfile();
       favorites = await Repository.favoriteIds();
+      owned = await Repository.myItems();
     } catch (e) {
       debugPrint('refreshUser failed: $e');
     }
@@ -61,6 +68,12 @@ class AppState extends ChangeNotifier {
   }
 
   Player? get me => profile?.asPlayer;
+
+  /// Buys [items] ('slot:id'), then reloads the wallet and what's owned.
+  Future<void> buy(List<String> items) async {
+    await Repository.buyItems(items);
+    await refreshUser();
+  }
 
   Future<void> toggleFavorite(String bathroomId) async {
     final makeFav = !favorites.contains(bathroomId);

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../avatar/shop.dart';
 import '../avatar/throne.dart';
 import '../avatar/throne_view.dart';
 import '../data/repository.dart';
@@ -11,7 +12,11 @@ import '../theme.dart';
 import '../util/sfx.dart';
 import '../widgets/common.dart';
 
-enum _Tab { throne, seat, floor, walls, extras }
+enum _Tab { seasonal, throne, seat, floor, walls, extras }
+
+extension on _Tab {
+  String get label => this == _Tab.extras ? 'DECOR' : name.toUpperCase();
+}
 
 /// Build your avatar: a pixel bathroom around your throne.
 class ThroneBuilderScreen extends StatefulWidget {
@@ -23,7 +28,7 @@ class ThroneBuilderScreen extends StatefulWidget {
 
 class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
   ThroneConfig? _draft;
-  _Tab _tab = _Tab.throne;
+  _Tab _tab = ShopCatalog.extras.value.any((e) => e.onSale) ? _Tab.seasonal : _Tab.throne;
   bool _lightOn = true;
   bool _flushing = false;
   bool _saving = false;
@@ -33,11 +38,18 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
   void initState() {
     super.initState();
     ThroneArt.load();
+    ShopCatalog.extras.addListener(_catalogChanged);
+    ShopCatalog.load(force: true);
+  }
+
+  void _catalogChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _flushTimer?.cancel();
+    ShopCatalog.extras.removeListener(_catalogChanged);
     super.dispose();
   }
 
@@ -57,23 +69,33 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
 
   void _set(ThroneConfig c) => setState(() => _draft = c);
 
-  Future<void> _save(int points) async {
+  List<CartItem> _cartFor(ThroneConfig c, Set<String> owned) => c.cart(owned, extra: ShopCatalog.lookup);
+
+  Future<void> _save() async {
     final app = AppScope.read(context);
     if (!app.signedIn) {
       final ok = await context.push<bool>('/signin');
       if (ok != true || !mounted) return;
     }
     final draft = _draft!;
-    if (draft.minPoints > (app.profile?.points ?? 0)) {
-      showSnack(context, 'That look needs ${draft.minPoints} points.');
-      return;
+    final cart = _cartFor(draft, app.owned);
+    if (cart.isNotEmpty) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => _CheckoutDialog(items: cart, balance: app.profile?.balance ?? 0),
+      );
+      if (ok != true || !mounted) return;
     }
     setState(() => _saving = true);
     try {
+      if (cart.isNotEmpty) {
+        await app.buy(cart.map((i) => i.key).toList());
+        Sfx.flush();
+      }
       await Repository.saveAvatar(draft);
       await app.refreshUser();
       if (!mounted) return;
-      showSnack(context, 'Saved. Your throne shows on every post.');
+      showSnack(context, cart.isEmpty ? 'Saved. Your throne shows on every post.' : 'Bought and saved. Looking royal.');
       context.pop();
     } catch (e) {
       if (mounted) showSnack(context, friendlyError(e));
@@ -86,15 +108,18 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final points = app.profile?.points ?? 0;
+    final balance = app.profile?.balance ?? 0;
     final draft = _draft ??= app.profile?.avatar ?? ThroneConfig.basic;
-    final needed = draft.minPoints;
+    final cart = _cartFor(draft, app.owned);
+    final needed = cart.fold<int>(0, (sum, i) => sum + i.price);
     final dirty = draft != (app.profile?.avatar ?? ThroneConfig.basic);
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final canAfford = needed <= balance || !app.signedIn;
 
     final left = <Widget>[
       _preview(draft),
       const SizedBox(height: 12),
-      _summary(draft, needed, points),
+      _summary(draft, needed, balance),
       const SizedBox(height: 10),
       Wrap(spacing: 10, runSpacing: 10, children: [
         _pixelButton('FLUSH', Palette.water, _flush),
@@ -103,13 +128,13 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
         _pixelButton('RESET TO FREE', Palette.of(context).surface, () => _set(ThroneConfig.basic)),
       ]),
       const SizedBox(height: 14),
-      _rankPanel(points),
+      _rankPanel(points, balance),
     ];
 
     final right = <Widget>[
       _tabs(),
       const SizedBox(height: 12),
-      ..._sections(draft, points),
+      ..._sections(draft, balance),
     ];
 
     return Scaffold(
@@ -119,8 +144,14 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: FilledButton(
-              onPressed: dirty && !_saving && needed <= points ? () => _save(points) : null,
-              child: Text(_saving ? 'SAVING…' : 'SAVE'),
+              onPressed: dirty && !_saving && canAfford ? _save : null,
+              child: Text(_saving
+                  ? 'SAVING…'
+                  : needed == 0
+                      ? 'SAVE'
+                      : canAfford
+                          ? 'BUY · $needed'
+                          : 'NEED $needed'),
             ),
           ),
         ],
@@ -138,13 +169,13 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
             )
           : Column(
               children: [
-                _stickyPreview(draft, needed, points),
+                _stickyPreview(draft, needed, balance),
                 _tabStrip(),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
                     children: [
-                      ..._sections(draft, points),
+                      ..._sections(draft, balance),
                       const SizedBox(height: 6),
                       Align(
                         alignment: Alignment.centerLeft,
@@ -152,7 +183,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                             'RESET TO FREE', Palette.of(context).surface, () => _set(ThroneConfig.basic)),
                       ),
                       const SizedBox(height: 16),
-                      _rankPanel(points),
+                      _rankPanel(points, balance),
                     ],
                   ),
                 ),
@@ -217,11 +248,10 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
   }
 
   /// Phone layout: the room stays pinned on screen while you edit below it.
-  Widget _stickyPreview(ThroneConfig draft, int needed, int points) {
+  Widget _stickyPreview(ThroneConfig draft, int needed, int balance) {
     final p = Palette.of(context);
     final screen = MediaQuery.sizeOf(context);
     final height = (screen.width * 450 / 480).clamp(180.0, screen.height * 0.38);
-    final ok = points >= needed;
     return Container(
       height: height,
       decoration: BoxDecoration(
@@ -233,14 +263,8 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
           Positioned.fill(
             child: Center(child: AspectRatio(aspectRatio: 480 / 450, child: _canvas(draft))),
           ),
-          Positioned(
-            left: 8,
-            top: 8,
-            child: PixelTag(
-              needed == 0 ? 'BASIC' : ok ? 'UNLOCKED' : 'NEEDS $needed PTS',
-              color: needed == 0 ? Palette.mint : ok ? Palette.gold : Palette.lavender,
-            ),
-          ),
+          Positioned(left: 8, top: 8, child: _costTag(needed, balance)),
+          Positioned(right: 8, top: 8, child: PixelTag('WALLET $balance', color: Palette.gold)),
           Positioned(
             left: 8,
             bottom: 8,
@@ -337,7 +361,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     onPressed: () => setState(() => _tab = t),
-                    child: Text(t.name.toUpperCase()),
+                    child: Text(t.label),
                   ),
                 ),
               ),
@@ -347,10 +371,15 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
     );
   }
 
-  Widget _summary(ThroneConfig draft, int needed, int points) {
+  /// "ALL YOURS" / "COSTS 40" / "NEED 40" for the look on screen.
+  Widget _costTag(int needed, int balance) => PixelTag(
+        needed == 0 ? 'ALL YOURS' : needed <= balance ? 'COSTS $needed' : 'NEED $needed',
+        color: needed == 0 ? Palette.mint : needed <= balance ? Palette.gold : Palette.lavender,
+      );
+
+  Widget _summary(ThroneConfig draft, int needed, int balance) {
     final theme = Theme.of(context);
     final p = Palette.of(context);
-    final ok = points >= needed;
     return PixelBox(
       shadow: false,
       padding: const EdgeInsets.all(12),
@@ -377,16 +406,20 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
               ],
             ),
           ),
-          PixelTag(
-            needed == 0 ? 'BASIC' : ok ? 'UNLOCKED' : 'NEEDS $needed PTS',
-            color: needed == 0 ? Palette.mint : ok ? Palette.gold : Palette.lavender,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _costTag(needed, balance),
+              const SizedBox(height: 6),
+              PixelTag('WALLET $balance', color: Palette.gold),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _rankPanel(int points) {
+  Widget _rankPanel(int points, int balance) {
     final theme = Theme.of(context);
     final rank = rankFor(points);
     final next = nextRank(points);
@@ -397,15 +430,15 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
         children: [
           Text(rank.name, style: theme.textTheme.titleMedium?.copyWith(color: Palette.gold)),
           const SizedBox(height: 4),
-          Text('$points lifetime points', style: theme.textTheme.bodyMedium),
+          Text('$balance points to spend · $points earned all-time', style: theme.textTheme.bodyMedium),
           const SizedBox(height: 4),
           Text(
-            next == null ? 'Every throne unlocked.' : 'Next: ${next.name} at ${next.points} — ${next.unlocks}',
+            next == null ? 'Top rank. Long may you reign.' : 'Next rank: ${next.name} at ${next.points} earned',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 8),
-          Text('Rate a bathroom +1 · Add one up to +3. Points never get spent.',
-              style: theme.textTheme.bodySmall),
+          Text('Rate a bathroom +1 · Add one up to +3. Buy what you like; it\'s yours for good. '
+              'Spending never lowers your rank.', style: theme.textTheme.bodySmall),
         ],
       ),
     );
@@ -439,51 +472,80 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                 foregroundColor: _tab == t ? p.ink : p.text,
               ),
               onPressed: () => setState(() => _tab = t),
-              child: Text(t.name.toUpperCase()),
+              child: Text(t.label),
             ),
           ),
       ],
     );
   }
 
-  List<Widget> _sections(ThroneConfig c, int points) {
-    Widget section(String title, Widget child) => Padding(
+  List<Widget> _sections(ThroneConfig c, int balance) {
+    final owned = AppScope.of(context).owned;
+
+    Widget section(String title, Widget child, {String? aside}) => Padding(
           padding: const EdgeInsets.only(bottom: 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Palette.gold)),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(title,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Palette.gold)),
+                  ),
+                  if (aside != null) PixelTag(aside, color: Palette.lavender),
+                ],
+              ),
               const SizedBox(height: 10),
               child,
             ],
           ),
         );
 
+    /// Tag, colour and dimming for one item in this look.
+    ({String tag, Color color, bool forSale}) status(String key, String id, int cost) {
+      final slot = avatarSlots[key]!;
+      if (cost == 0) return (tag: 'FREE', color: Palette.mint, forSale: false);
+      if (owned.contains(itemKey(slot, id))) return (tag: 'OWNED', color: Palette.mint, forSale: false);
+      if (key != 'throne' && c.comesWithThrone(key, id, owned)) {
+        return (tag: 'WITH THRONE', color: Palette.gold, forSale: false);
+      }
+      return (tag: '$cost PTS', color: cost <= balance ? Palette.gold : Palette.lavender, forSale: true);
+    }
+
     Widget options(String key, Map<String, CatalogEntry> list, void Function(String id) pick) {
       return _OptionGrid(
         items: [
           for (final e in list.entries)
-            _Option(
-              label: e.value.name,
-              note: e.value.note,
-              selected: c.value(key) == e.key,
-              cost: e.value.cost,
-              effective: key == 'throne' ? e.value.cost : c.costOf(key, e.key, e.value.cost),
-              points: points,
-              onTap: () => pick(e.key),
-            ),
+            () {
+              final st = status(key, e.key, e.value.cost);
+              final bundle = key == 'throne' && thrones[e.key]!.decor.isNotEmpty && st.forSale;
+              return _Option(
+                label: e.value.name,
+                note: bundle ? '${e.value.note} · comes with its room' : e.value.note,
+                selected: c.value(key) == e.key,
+                tag: st.tag,
+                tagColor: st.color,
+                dim: st.forSale && e.value.cost > balance,
+                onTap: () => pick(e.key),
+              );
+            }(),
         ],
       );
     }
 
     Widget swatches(String key) => _Swatches(
           selected: c.value(key),
-          costOf: (id) => c.costOf(key, id, throneColors[id]!.cost),
-          points: points,
+          priceTag: (id) {
+            final st = status(key, id, throneColors[id]!.cost);
+            return st.forSale ? '${throneColors[id]!.cost}' : null;
+          },
           onPick: (id) => _set(c.copyWith({key: id})),
         );
 
     switch (_tab) {
+      case _Tab.seasonal:
+        return _seasonal(c, owned, balance, section);
       case _Tab.throne:
         return [
           section('Throne', options('throne', thrones, (id) => _set(c.withThrone(id)))),
@@ -509,31 +571,73 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
       case _Tab.extras:
         return [
           section('Wall art', options('wallArt', wallArt, (id) => _set(c.copyWith({'wallArt': id})))),
-          section(
-            'Accessories',
-            _OptionGrid(items: [
-              _Option(
-                label: 'Accessories on',
-                note: 'Paper, brush, plunger, mat',
-                selected: c.accessories,
-                cost: 0,
-                effective: 0,
-                points: points,
-                onTap: () => _set(c.copyWith({'accessories': true})),
-              ),
-              _Option(
-                label: 'Accessories off',
-                note: 'Just the throne',
-                selected: !c.accessories,
-                cost: 0,
-                effective: 0,
-                points: points,
-                onTap: () => _set(c.copyWith({'accessories': false})),
-              ),
-            ]),
-          ),
+          section('Toilet paper', options('paper', papers, (id) => _set(c.copyWith({'paper': id})))),
+          if (c.paper != 'none') section('Paper colour', swatches('paperColor')),
+          section('Bath mat', options('mat', mats, (id) => _set(c.copyWith({'mat': id})))),
+          if (c.mat != 'none') section('Mat colour', swatches('matColor')),
+          section('Plunger', options('plunger', plungers, (id) => _set(c.copyWith({'plunger': id})))),
+          if (c.plunger != 'none') section('Plunger colour', swatches('plungerColor')),
         ];
     }
+  }
+
+  /// Limited-time drops, plus extras you own from past seasons.
+  List<Widget> _seasonal(ThroneConfig c, Set<String> owned, int balance,
+      Widget Function(String, Widget, {String? aside}) section) {
+    final theme = Theme.of(context);
+    final all = ShopCatalog.extras.value;
+    final live = all.where((e) => e.onSale).toList();
+    final mine = all.where((e) => !e.onSale && owned.contains(itemKey('extra', e.id))).toList();
+
+    void toggle(ShopExtra e) {
+      if (!c.wears(e.id) && c.extras.length >= maxExtras) {
+        showSnack(context, 'Up to $maxExtras extras at a time. Take one off first.');
+        return;
+      }
+      _set(c.toggleExtra(e.id));
+    }
+
+    _Option tile(ShopExtra e) {
+      final have = owned.contains(itemKey('extra', e.id));
+      return _Option(
+        label: e.name,
+        note: e.note ?? '',
+        selected: c.wears(e.id),
+        tag: have ? (c.wears(e.id) ? 'WEARING' : 'OWNED') : '${e.price} PTS',
+        tagColor: have ? Palette.mint : e.price <= balance ? Palette.gold : Palette.lavender,
+        dim: !have && e.price > balance,
+        onTap: () => toggle(e),
+      );
+    }
+
+    final seasons = <String, List<ShopExtra>>{};
+    for (final e in live) {
+      seasons.putIfAbsent(e.season ?? 'Limited time', () => []).add(e);
+    }
+
+    return [
+      if (live.isEmpty)
+        PixelBox(
+          shadow: false,
+          child: Text('No drop on right now. New seasonal extras show up here — check back soon.',
+              style: theme.textTheme.bodyMedium),
+        ),
+      for (final entry in seasons.entries)
+        section(
+          entry.key,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Limited time. Buy it while it\'s here and it\'s yours for good. '
+                  'Tap to try it on; wear up to $maxExtras.', style: theme.textTheme.bodySmall),
+              const SizedBox(height: 10),
+              _OptionGrid(items: [for (final e in entry.value) tile(e)]),
+            ],
+          ),
+          aside: entry.value.first.endsLabel()?.toUpperCase(),
+        ),
+      if (mine.isNotEmpty) section('Your extras', _OptionGrid(items: [for (final e in mine) tile(e)])),
+    ];
   }
 }
 
@@ -542,20 +646,20 @@ class _Option {
     required this.label,
     required this.note,
     required this.selected,
-    required this.cost,
-    required this.effective,
-    required this.points,
+    required this.tag,
+    required this.tagColor,
+    this.dim = false,
     required this.onTap,
   });
   final String label;
   final String note;
   final bool selected;
-  final int cost;
-  final int effective;
-  final int points;
-  final VoidCallback onTap;
+  final String tag;
+  final Color tagColor;
 
-  bool get locked => points < effective;
+  /// For sale and more than the wallet holds.
+  final bool dim;
+  final VoidCallback onTap;
 }
 
 class _OptionGrid extends StatelessWidget {
@@ -579,11 +683,11 @@ class _OptionGrid extends StatelessWidget {
               child: Semantics(
                 button: true,
                 selected: o.selected,
-                label: '${o.label}${o.locked ? ', locked, needs ${o.effective} points' : ''}',
+                label: '${o.label}, ${o.tag.toLowerCase()}',
                 child: Material(
                   color: o.selected
                       ? Palette.gold.withValues(alpha: 0.22)
-                      : o.locked
+                      : o.dim
                           ? p.surfaceAlt.withValues(alpha: 0.6)
                           : p.surfaceAlt,
                   shape: RoundedRectangleBorder(
@@ -598,16 +702,11 @@ class _OptionGrid extends StatelessWidget {
                         children: [
                           Text(o.label,
                               style: theme.textTheme.titleSmall
-                                  ?.copyWith(color: o.locked ? p.muted : p.text)),
+                                  ?.copyWith(color: o.dim ? p.muted : p.text)),
                           const SizedBox(height: 2),
                           Text(o.note, style: theme.textTheme.bodySmall),
                           const SizedBox(height: 8),
-                          o.cost == 0
-                              ? const PixelTag('BASIC', color: Palette.mint)
-                              : o.locked
-                                  ? PixelTag('LOCKED · ${o.effective} PTS', color: Palette.lavender)
-                                  : PixelTag(o.effective < o.cost ? 'BUNDLED' : '${o.cost} PTS',
-                                      color: Palette.gold),
+                          PixelTag(o.tag, color: o.tagColor),
                         ],
                       ),
                     ),
@@ -622,10 +721,11 @@ class _OptionGrid extends StatelessWidget {
 }
 
 class _Swatches extends StatelessWidget {
-  const _Swatches({required this.selected, required this.costOf, required this.points, required this.onPick});
+  const _Swatches({required this.selected, required this.priceTag, required this.onPick});
   final String selected;
-  final int Function(String id) costOf;
-  final int points;
+
+  /// The price to show on a colour you'd have to buy, or null if it's yours.
+  final String? Function(String id) priceTag;
   final ValueChanged<String> onPick;
 
   @override
@@ -637,13 +737,12 @@ class _Swatches extends StatelessWidget {
       children: [
         for (final e in throneColors.entries)
           Builder(builder: (context) {
-            final eff = costOf(e.key);
-            final locked = points < eff;
+            final price = priceTag(e.key);
             final on = selected == e.key;
             return Semantics(
               button: true,
               selected: on,
-              label: '${e.value.name}${e.value.cost == 0 ? ' (Basic)' : locked ? ' (locked, needs $eff points)' : ' (unlocked)'}',
+              label: '${e.value.name}${price == null ? '' : ' ($price points)'}',
               child: Tooltip(
                 message: e.value.name,
                 child: GestureDetector(
@@ -657,14 +756,14 @@ class _Swatches extends StatelessWidget {
                       boxShadow: on ? const [BoxShadow(color: Palette.gold, spreadRadius: 3)] : null,
                     ),
                     alignment: Alignment.bottomCenter,
-                    child: locked
+                    child: price != null
                         ? Container(
                             width: double.infinity,
                             height: double.infinity,
                             color: const Color(0x8C12131F),
                             alignment: Alignment.bottomCenter,
                             padding: const EdgeInsets.only(bottom: 3),
-                            child: Text('$eff',
+                            child: Text(price,
                                 style: const TextStyle(
                                     fontFamily: pixelDisplay, fontSize: 7, color: Color(0xFFF4EFE2))),
                           )
@@ -674,6 +773,67 @@ class _Swatches extends StatelessWidget {
               ),
             );
           }),
+      ],
+    );
+  }
+}
+
+/// "Buy these and wear them?" with the total and what's left after.
+class _CheckoutDialog extends StatelessWidget {
+  const _CheckoutDialog({required this.items, required this.balance});
+  final List<CartItem> items;
+  final int balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final total = items.fold<int>(0, (sum, i) => sum + i.price);
+    final left = balance - total;
+    final hasThrone = items.any((i) => i.slot == 'throne');
+    return AlertDialog(
+      title: const Text('THRONE SHOP'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Buy and wear:', style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 8),
+            for (final i in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Expanded(child: Text(i.name, style: theme.textTheme.bodyLarge)),
+                  Text('${i.price}', style: const TextStyle(fontFamily: pixelDisplay, fontSize: 10)),
+                ]),
+              ),
+            const Divider(height: 20),
+            Row(children: [
+              Expanded(child: Text('Total', style: theme.textTheme.titleSmall)),
+              Text('$total PTS', style: const TextStyle(fontFamily: pixelDisplay, fontSize: 11)),
+            ]),
+            const SizedBox(height: 4),
+            Text(
+              left >= 0 ? 'Wallet after: $left points' : 'You need ${-left} more points.',
+              style: theme.textTheme.bodySmall?.copyWith(color: left >= 0 ? null : theme.colorScheme.error),
+            ),
+            if (hasThrone) ...[
+              const SizedBox(height: 6),
+              Text('A throne comes with its matching room (floor, walls, art and colours).',
+                  style: theme.textTheme.bodySmall),
+            ],
+            const SizedBox(height: 6),
+            Text('Yours for good. Spending doesn\'t lower your rank.', style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('NOT NOW')),
+        FilledButton(
+          onPressed: left >= 0 ? () => Navigator.pop(context, true) : null,
+          child: Text('BUY · $total'),
+        ),
       ],
     );
   }

@@ -119,7 +119,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Text(app.role.label, style: theme.textTheme.bodyMedium),
                         const SizedBox(height: 8),
                         Wrap(spacing: 8, runSpacing: 6, children: [
-                          PointsPill(points: p?.points ?? 0),
+                          PointsPill(points: p?.balance ?? 0, onTap: () => context.push('/avatar')),
                           RankTag(points: p?.points ?? 0),
                         ]),
                       ],
@@ -160,13 +160,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Text(rank.name, style: theme.textTheme.titleMedium?.copyWith(color: Palette.gold)),
                     const SizedBox(height: 4),
-                    Text('${p?.points ?? 0} lifetime points · ${p?.contributionCount ?? 0} contributions',
+                    Text(rank.motto, style: theme.textTheme.bodySmall),
+                    const SizedBox(height: 6),
+                    Text('Wallet: ${p?.balance ?? 0} points to spend',
+                        style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    Text('${p?.points ?? 0} earned all-time · ${p?.contributionCount ?? 0} contributions',
                         style: theme.textTheme.bodyMedium),
                     const SizedBox(height: 4),
                     Text(
                       next == null
-                          ? 'Every throne unlocked.'
-                          : 'Next: ${next.name} at ${next.points} — ${next.unlocks}',
+                          ? 'Top rank. Long may you reign.'
+                          : 'Next rank: ${next.name} at ${next.points} earned',
                       style: theme.textTheme.bodySmall,
                     ),
                     if (app.role == UserRole.user && toTrusted > 0) ...[
@@ -189,8 +193,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _header('Flush Points'),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Points are lifetime and never spent. Your total sets your rank, and each rank '
-                  'unlocks more of the Throne Builder.', style: theme.textTheme.bodySmall),
+              child: Text('Earn points, save them up, and spend them in the Throne Shop. What you buy is '
+                  'yours for good. Your rank follows everything you\'ve earned, so spending never lowers it.',
+                  style: theme.textTheme.bodySmall),
             ),
             for (final (what, pts) in const [
               ('Rate a bathroom (stars)', '+1'),
@@ -213,9 +218,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Text(
-                'Ratings count once per bathroom per 30 days, only within about 150 m. New bathrooms\' '
-                'points stay pending until someone else rates them. 15 points a day max. Points come '
-                'back off if a post is removed as fake.',
+                'Ratings count once per bathroom per 30 days, only within about 150 m. Hand-placed pins '
+                'don\'t earn. 15 points a day max. Points come back off if a moderator removes a post '
+                'as fake.',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -234,7 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ? theme.textTheme.bodyMedium?.copyWith(decoration: TextDecoration.lineThrough)
                           : theme.textTheme.bodyMedium),
                   subtitle: Text('${timeAgo(h.createdAt)}'
-                      '${h.pending ? ' · pending until someone rates it' : h.revoked ? ' · removed' : ''}'),
+                      '${h.pending ? ' · pending' : h.revoked ? ' · removed' : h.spent ? ' · Throne Shop' : ''}'),
                   trailing: Text(
                     h.points > 0 ? '+${h.points}' : '${h.points}',
                     style: TextStyle(

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'avatar/shop.dart';
 import 'config.dart';
 import 'screens/admin_screen.dart';
 import 'screens/auth_screen.dart';
@@ -25,6 +28,7 @@ Future<void> main() async {
   );
   await themeController.load();
   await Sfx.load();
+  unawaited(ShopCatalog.load()); // seasonal extras (no need to wait)
   // A password-reset link signs the person in with a recovery session:
   // send them straight to "choose a new password".
   Supabase.instance.client.auth.onAuthStateChange.listen((event) {
