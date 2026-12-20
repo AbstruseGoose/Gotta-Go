@@ -310,6 +310,7 @@ class Profile {
     this.role = UserRole.user,
     this.contributionCount = 0,
     this.points = 0,
+    this.balance = 0,
     this.avatar = ThroneConfig.basic,
     this.createdAt,
   });
@@ -319,8 +320,11 @@ class Profile {
   final UserRole role;
   final int contributionCount;
 
-  /// Lifetime Flush Points (confirmed). Never spent.
+  /// Lifetime Flush Points earned (rank). Spending doesn't lower it.
   final int points;
+
+  /// Wallet: points to spend in the Throne Shop.
+  final int balance;
   final ThroneConfig avatar;
   final DateTime? createdAt;
 
@@ -333,6 +337,7 @@ class Profile {
         role: UserRole.parse(j['role'] as String?),
         contributionCount: _i(j['contribution_count']) ?? 0,
         points: _i(j['points_total']) ?? 0,
+        balance: _i(j['points_balance']) ?? _i(j['points_total']) ?? 0,
         avatar: ThroneConfig.fromJson(j['avatar']),
         createdAt: _t(j['created_at']),
       );
@@ -368,6 +373,7 @@ class PointsEntry {
 
   bool get pending => status == 'pending';
   bool get revoked => status == 'revoked';
+  bool get spent => kind == 'spend';
 
   factory PointsEntry.fromJson(Map<String, dynamic> j) => PointsEntry(
         points: _i(j['points']) ?? 0,

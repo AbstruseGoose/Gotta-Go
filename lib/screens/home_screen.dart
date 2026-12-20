@@ -213,7 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => context.push('/leaderboard'),
           ),
           if (app.signedIn && app.profile != null) ...[
-            PointsPill(points: app.profile!.points, onTap: () => context.push('/avatar')),
+            PointsPill(points: app.profile!.balance, onTap: () => context.push('/avatar')),
             IconButton(
               tooltip: 'My account',
               icon: AvatarView(avatar: app.profile!.avatar, size: 36),

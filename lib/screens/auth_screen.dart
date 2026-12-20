@@ -108,7 +108,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 const Center(child: PixelToilet(size: 64)),
                 const SizedBox(height: 8),
                 Text(
-                  'Browsing is open to everyone. Sign in to add bathrooms and rate them — every point you earn unlocks more of your Throne Builder.',
+                  'Browsing is open to everyone. Sign in to add bathrooms and rate them — earn points and spend them on your Throne.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium,
                 ),

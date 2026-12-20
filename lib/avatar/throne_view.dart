@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint, listEquals;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import 'shop.dart';
 import 'throne.dart';
 
 /// Loads the pixel-art layers (assets/throne/*.png, 480×450 each) once.
@@ -38,6 +41,38 @@ class ThroneArt {
     return out;
   }
 }
+
+/// Seasonal extras' layers, fetched from their URLs once and kept.
+class ExtraArt {
+  static final _ready = <String, ui.Image>{};
+  static final _loading = <String, Future<ui.Image?>>{};
+
+  static ui.Image? ready(String url) => _ready[url];
+
+  static Future<ui.Image?> load(String url) => _loading[url] ??= _fetch(url);
+
+  static Future<ui.Image?> _fetch(String url) {
+    final done = Completer<ui.Image?>();
+    final stream = NetworkImage(url).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((info, _) {
+      _ready[url] = info.image.clone();
+      info.dispose();
+      if (!done.isCompleted) done.complete(_ready[url]);
+      stream.removeListener(listener);
+    }, onError: (Object e, StackTrace? _) {
+      debugPrint('extra art failed: $url $e');
+      _loading.remove(url);
+      if (!done.isCompleted) done.complete(null);
+      stream.removeListener(listener);
+    });
+    stream.addListener(listener);
+    return done.future;
+  }
+}
+
+/// One extra layer, ready to draw.
+typedef ExtraLayer = ({ui.Image image, bool front});
 
 /// Canvas size of the art, and the throne close-up used for small avatars.
 const throneCanvas = Size(480, 450);
@@ -80,6 +115,35 @@ class _ThroneViewState extends State<ThroneView> {
         if (mounted) setState(() => _images = imgs);
       });
     }
+    ShopCatalog.extras.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    ShopCatalog.extras.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  /// The worn extras whose art is ready; starts loading the rest.
+  List<ExtraLayer> _extras() {
+    final out = <ExtraLayer>[];
+    for (final id in widget.config.extras) {
+      final e = ShopCatalog.byId(id);
+      if (e == null) continue;
+      final img = ExtraArt.ready(e.artUrl);
+      if (img != null) {
+        out.add((image: img, front: e.front));
+      } else {
+        ExtraArt.load(e.artUrl).then((i) {
+          if (i != null) _changed();
+        });
+      }
+    }
+    return out;
   }
 
   @override
@@ -91,6 +155,7 @@ class _ThroneViewState extends State<ThroneView> {
     return CustomPaint(
       painter: ThronePainter(
         images: imgs,
+        extras: _extras(),
         config: widget.config,
         closeUp: widget.closeUp,
         lightOn: widget.lightOn,
@@ -106,6 +171,7 @@ class ThronePainter extends CustomPainter {
   ThronePainter({
     required this.images,
     required this.config,
+    this.extras = const [],
     this.closeUp = false,
     this.lightOn = true,
     this.flushing = false,
@@ -114,6 +180,7 @@ class ThronePainter extends CustomPainter {
 
   final Map<String, ui.Image> images;
   final ThroneConfig config;
+  final List<ExtraLayer> extras;
   final bool closeUp;
   final bool lightOn;
   final bool flushing;
@@ -190,6 +257,15 @@ class ThronePainter extends CustomPainter {
     img('room_frame');
     if (c.wallArt != 'none') img('art_${c.wallArt}');
     if (c.accessories) img('acc_back');
+    void extra(bool front) {
+      for (final e in extras) {
+        if (e.front == front) {
+          canvas.drawImage(e.image, Offset.zero, Paint()..filterQuality = FilterQuality.none);
+        }
+      }
+    }
+
+    extra(false);
     // Throne
     img('body_${c.throne}');
     multiply('body_mask_${c.throne}', c.throneColor);
@@ -200,6 +276,7 @@ class ThronePainter extends CustomPainter {
     multiply(fuzzy ? 'seat_mask_fuzzy' : 'seat_mask_std', c.seatColor);
     if (c.seat == 'wood' || c.seat == 'gilded') img('seat_tex_${c.seat}');
     if (c.accessories) img('acc_front');
+    extra(true);
     if (flushing) img('flush');
     if (!lightOn) {
       img('dark_overlay');
@@ -216,5 +293,6 @@ class ThronePainter extends CustomPainter {
       old.lightOn != lightOn ||
       old.flushing != flushing ||
       old.background != background ||
-      old.images != images;
+      old.images != images ||
+      !listEquals(old.extras.map((e) => e.image).toList(), extras.map((e) => e.image).toList());
 }

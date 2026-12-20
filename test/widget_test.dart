@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gotta_go/avatar/shop.dart';
 import 'package:gotta_go/avatar/throne.dart';
 import 'package:gotta_go/avatar/throne_view.dart';
 import 'package:gotta_go/models.dart';
@@ -33,30 +34,55 @@ void main() {
     expect(json.containsKey('avg_overall'), isFalse);
   });
 
-  test('throne config: bundles, min points and fallbacks', () {
-    expect(ThroneConfig.basic.minPoints, 0);
+  test('throne shop cart: free items, ownership and throne bundles', () {
+    expect(ThroneConfig.basic.cart({}), isEmpty);
     final fifties = ThroneConfig.basic.withThrone('fifties');
-    expect(fifties.throneColor, 'flamingo'); // costs 50 alone, bundled at 40
-    expect(fifties.minPoints, 40);
-    expect(fifties.copyWith({'walls': 'damask'}).minPoints, 50);
-    final space = ThroneConfig.basic.withThrone('space');
-    expect(space.minPoints, 150);
-    // Pattern colour doesn't count on a plain floor.
-    expect(ThroneConfig.basic.copyWith({'floorAccent': 'neon'}).minPoints, 0);
-    expect(ThroneConfig.basic.copyWith({'floor': 'checker', 'floorAccent': 'neon'}).minPoints, 100);
-    // Unknown ids fall back to the basic look.
-    final odd = ThroneConfig.fromJson({'throne': 'banana', 'seat': 'fuzzy'});
+    expect(fifties.throneColor, 'flamingo');
+    // Buying the throne brings its room: only the throne is charged.
+    final c1 = fifties.cart({});
+    expect(c1.map((i) => i.key), ['throne:fifties']);
+    expect(c1.single.price, 40);
+    // Swap the bundled walls for damask: that's extra.
+    final c2 = fifties.copyWith({'walls': 'damask'}).cart({});
+    expect(c2.map((i) => i.key).toSet(), {'throne:fifties', 'walls:damask'});
+    // Once owned, nothing to pay.
+    expect(fifties.cart({'throne:fifties', 'floor:checker', 'walls:subway', 'art:clock', 'color:flamingo',
+        'color:noir', 'color:blush'}), isEmpty);
+    // Pattern colour doesn't count on a plain floor; does on checker.
+    expect(ThroneConfig.basic.copyWith({'floorAccent': 'neon'}).cart({}), isEmpty);
+    expect(ThroneConfig.basic.copyWith({'floor': 'checker', 'floorAccent': 'neon'}).cart({}).length, 2);
+    // The same colour twice is one item.
+    expect(ThroneConfig.basic.copyWith({'throneColor': 'gold', 'seatColor': 'gold'}).cart({}).length, 1);
+    // Extras come from the shop catalogue.
+    final withTree = ThroneConfig.basic.toggleExtra('w26_tree');
+    expect(withTree.cart({}, extra: (id) => (name: 'Little Tree', price: 60)).single.price, 60);
+    expect(withTree.cart({'extra:w26_tree'}, extra: (id) => (name: 'Little Tree', price: 60)), isEmpty);
+    expect(withTree.toggleExtra('w26_tree').extras, isEmpty);
+    // Unknown ids fall back to the basic look; extras survive a round trip.
+    final odd = ThroneConfig.fromJson({'throne': 'banana', 'seat': 'fuzzy', 'extras': ['a', 'a', 'b', 'c', 'd']});
     expect(odd.throne, 'classic');
     expect(odd.seat, 'fuzzy');
-    expect(ThroneConfig.fromJson(fifties.toJson()), fifties);
+    expect(odd.extras, ['a', 'b', 'c']);
+    expect(ThroneConfig.fromJson(withTree.toJson()), withTree);
   });
 
-  test('ranks', () {
+  test('ranks follow lifetime points', () {
     expect(rankFor(0).name, 'Rookie');
     expect(rankFor(24).name, 'Regular');
-    expect(rankFor(150).name, 'Throne Legend');
-    expect(nextRank(150), isNull);
-    expect(nextRank(60)!.name, 'Royal Flush');
+    expect(rankFor(750).name, 'Throne Legend');
+    expect(rankFor(5000).name, 'Golden Plunger');
+    expect(nextRank(1500), isNull);
+    expect(nextRank(60)!.name, 'Connoisseur');
+  });
+
+  test('seasonal extra sale window', () {
+    final e = ShopExtra(
+      id: 'x', name: 'X', price: 30, layer: 'back', artUrl: 'u',
+      from: DateTime.utc(2026, 12, 19), until: DateTime.utc(2027, 1, 7),
+    );
+    expect(e.onSaleAt(DateTime.utc(2026, 12, 25)), isTrue);
+    expect(e.onSaleAt(DateTime.utc(2027, 1, 8)), isFalse);
+    expect(e.endsLabel(DateTime.utc(2026, 12, 25)), 'Ends in 13 days');
   });
 
   test('every art layer the renderer needs is declared', () {

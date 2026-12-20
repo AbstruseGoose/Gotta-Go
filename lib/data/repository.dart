@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../avatar/shop.dart';
 import '../avatar/throne.dart';
 import '../config.dart';
 import '../models.dart';
@@ -272,6 +273,31 @@ class Repository {
   static Future<void> saveAvatar(ThroneConfig avatar) async {
     final uid = db.auth.currentUser!.id;
     await db.from('profiles').update({'avatar': avatar.toJson()}).eq('id', uid);
+  }
+
+  // --------------------------------------------------------------------- shop
+
+  static Future<List<ShopExtra>> shopExtras() async {
+    final rows = await db
+        .from('catalog_items')
+        .select('id, name, note, price, layer, art_url, season, available_from, available_until, sort_order')
+        .eq('slot', 'extra')
+        .order('sort_order');
+    return rows.map(ShopExtra.fromJson).toList();
+  }
+
+  /// Everything the signed-in player owns, as 'slot:id' keys.
+  static Future<Set<String>> myItems() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return {};
+    final rows = await db.from('user_items').select('slot, item_id').eq('user_id', uid);
+    return rows.map((r) => '${r['slot']}:${r['item_id']}').toSet();
+  }
+
+  /// Buys all of [keys] ('slot:id') or none. Returns the new wallet balance.
+  static Future<int> buyItems(List<String> keys) async {
+    final res = await db.rpc('buy_items', params: {'p_items': keys});
+    return (res as num).toInt();
   }
 
   static Future<List<LeaderboardEntry>> leaderboard(String period) async {

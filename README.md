@@ -34,46 +34,43 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
   catalogue is in `lib/avatar/throne.dart` and mirrored in `catalog_items` /
   `throne_decor` in the database.
   - Era thrones: Starlight '57 (40), Parlor Pull-Chain (50), Groovy '74 (100),
-    Orbit 3000 (150). Picking one brings its matching decor at the throne's price.
-  - The database refuses to save a look that needs more points than the player has.
-- **Flush Points** (lifetime, never spent): rate +1 (detailed +2); add a bathroom +1,
+    Orbit 3000 (150). Buying one brings its matching room (floor, walls, art, colours).
+- **Flush Points wallet (v3)**: earn points, save up, spend them in the Throne Shop.
+  Anything bought is owned for good. Rate +1 (detailed +2); add a bathroom +1,
   +1 with a photo, +1 with details. Bonuses: Fresh Check, First Flush, Status Report,
-  Helpful (3 helpful votes), Weekly Streak (+3). Guardrails: one rating per bathroom
-  per 30 days, only within ~150 m, a new bathroom's points stay pending until someone
-  else rates it or a moderator verifies it, 15 points a day max, points revoked when
-  a post is removed or hidden.
-- **Ranks**: Rookie 0 · Regular 10 · Inspector 25 · Connoisseur 50 · Royal Flush 100 ·
-  Throne Legend 150.
-- **Leaderboard**: week / month / all time, by confirmed points.
+  Helpful (3 helpful votes), Weekly Streak (+3). Points land right away. Guardrails:
+  one rating per bathroom per 30 days, only within ~150 m, hand-placed pins don't earn,
+  15 earned points a day max, points taken back (even below zero) when a moderator
+  removes or hides a post.
+- **Seasonal drops**: limited-time extras with a sale window (Throne Builder →
+  SEASONAL tab). Owners keep them after the drop ends. Up to 3 worn at once.
+- **Ranks** (status, from lifetime points earned; spending never lowers them):
+  Rookie 0 · Regular 10 · Scout 25 · Inspector 50 · Connoisseur 100 · Royal Flush 200 ·
+  Porcelain Knight 350 · Duke of Loo 500 · Throne Legend 750 · Flush Emperor 1000 ·
+  Golden Plunger 1500.
+- **Leaderboard**: week / month / all time, by earned points (not bought, not spent).
+- **Buying points with money**: the database is ready (`point_purchases`,
+  `credit_points`), payments aren't built yet. `credit_points` can only be called
+  server-side with the service key (a Stripe or Google Play Billing webhook).
 
-### Look
+### Dropping a seasonal extra
 
-Pixel style from the Throne Builder design, in two modes: **Porcelain** (light) and
-**Onyx** (dark), or **Auto** to follow the phone. Switch from the app bar or
-My account → Look. Fonts: Press Start 2P and Pixelify Sans (SIL OFL, bundled in
-`assets/fonts`).
+1. Draw the layer as a 480×450 transparent PNG on the 3-pixel grid (see
+   `web/shop/winter-2026/`). It's drawn full-size over the room.
+2. Host it: Supabase **Storage → shop-art** (public; admins can upload), or commit it
+   under `web/shop/` so it deploys with the website.
+3. Add it in **SQL Editor**:
 
-Browsing needs no account. Adding, reviewing and uploading need an email sign-in.
+   ```sql
+   insert into public.catalog_items
+     (slot, id, name, note, price, sort_order, season, layer, art_url, available_from, available_until)
+   values ('extra', 'v27_hearts', 'Heart Garland', 'For your valentine', 40, 110,
+     'Valentine''s 2027', 'back', 'https://…/hearts.png',
+     '2027-02-07 00:00-05', '2027-02-15 00:00-05');
+   ```
 
-## Repo layout
-
-```
-lib/
-  main.dart                 app entry, routes, theme
-  config.dart               Supabase URL/key, map tiles (override with --dart-define)
-  models.dart               Bathroom, Review, Photo, Profile, Report + enums
-  data/repository.dart      every database / storage call
-  state/app_state.dart      signed-in user, role, favorites, GPS
-  screens/                  home (map+list), bathroom, edit, review, auth, profile, admin
-  widgets/common.dart       pins, stars, rating bars, tiles
-supabase/
-  migrations/20261217000000_init.sql   the whole schema (tables, RLS, triggers, RPCs, storage)
-  reset_legacy.sql                     drops the old Next.js prototype tables
-android/app/gottago-beta.jks           shared key for sideloaded beta APKs (see Signing)
-.github/workflows/build.yml            analyze → test → APK + web → artifacts / release / Pages
-```
-
-The old Next.js prototype is still on the `main` branch history if you need it.
+   `layer` is `back` (behind the throne) or `front` (over everything). Every app shows
+   it next time the Throne Builder opens; no app update needed.
 
 ## 1. Set up the database (once)
 
@@ -82,7 +79,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
 1. If the old prototype tables are there, run `supabase/reset_legacy.sql`.
    **It deletes the prototype's bathrooms/reviews/photos.** Auth accounts are kept.
 2. Run `supabase/migrations/20261217000000_init.sql`, then
-   `supabase/migrations/20261218000000_players.sql`.
+   `supabase/migrations/20261218000000_players.sql`, then
+   `supabase/migrations/20261220000000_wallet_shop.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.
@@ -102,11 +100,12 @@ What the database enforces (not just the app):
   or delete bathrooms or hide reviews and photos.
 - Photos upload to `bathroom-photos/<your user id>/…`, and you can only write
   into your own folder.
-- Points and avatar unlocks are enforced in the database too: players can't edit
-  their points, verify their own bathrooms, or save a look they haven't earned.
+- Points and the shop are enforced in the database too: players can't edit their
+  wallet, verify their own bathrooms, wear something they don't own, or buy past
+  their balance or after a drop ends (`buy_items` is all-or-nothing).
 - RPCs used by the app: `bathrooms_in_view`, `nearby_bathrooms`,
   `possible_duplicates`, `set_user_role`, `leaderboard`, `username_available`,
-  `verify_bathroom`, `grant_points`, `avatar_min_points`.
+  `verify_bathroom`, `grant_points`, `buy_items`, `grant_item`.
 
 New schema changes go in new files under `supabase/migrations/` (timestamped). Don't
 edit the init file once it has been applied.
