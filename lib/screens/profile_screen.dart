@@ -219,7 +219,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Text(
                 'Ratings count once per bathroom per 30 days, only within about 150 m. Hand-placed pins '
-                'don\'t earn. 15 points a day max. Points come back off if a moderator removes a post '
+                'don\'t earn (moderators and admins are exempt from both). 15 points a day max. Points come back off if a moderator removes a post '
                 'as fake.',
                 style: theme.textTheme.bodySmall,
               ),

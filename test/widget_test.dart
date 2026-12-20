@@ -69,8 +69,13 @@ void main() {
   });
 
   test('accessories: styles, colours and older looks', () {
-    expect(ThroneConfig.basic.mat, 'contour');
+    // The free starting look: spare rolls, no mat, no plunger.
+    expect([ThroneConfig.basic.paper, ThroneConfig.basic.mat, ThroneConfig.basic.plunger], ['stack', 'none', 'none']);
     expect(ThroneConfig.basic.cart({}), isEmpty);
+    expect(ThroneConfig.basic.copyWith({'plunger': 'classic'}).cart({}).single.price, 10);
+    // Older looks keep their holder, contour mat and plunger.
+    final legacy = ThroneConfig.fromJson({'throne': 'classic'});
+    expect([legacy.paper, legacy.mat, legacy.plunger], ['holder', 'contour', 'classic']);
     final shag = ThroneConfig.basic.copyWith({'mat': 'shag', 'matColor': 'gold'});
     expect(shag.cart({}).map((i) => i.key).toSet(), {'mat:shag', 'color:gold'});
     // A colour for a switched-off accessory costs nothing.

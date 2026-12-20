@@ -69,6 +69,11 @@ class AppState extends ChangeNotifier {
 
   Player? get me => profile?.asPlayer;
 
+  /// Admins own every shop item (the database agrees: owns_item).
+  bool get ownsEverything => role.isAdmin;
+
+  bool ownsItem(String key) => ownsEverything || owned.contains(key);
+
   /// Buys [items] ('slot:id'), then reloads the wallet and what's owned.
   Future<void> buy(List<String> items) async {
     await Repository.buyItems(items);

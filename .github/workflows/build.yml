@@ -92,7 +92,20 @@ jobs:
               exit 1
             fi
           fi
-          if ! flutter build apk --release --build-name="$VERSION" --build-number=${{ github.run_number }} 2>&1 | tee apk-build.log; then
+          # Maven Central sometimes answers 429 (too many requests): wait and retry.
+          ok=0
+          for attempt in 1 2 3; do
+            if flutter build apk --release --build-name="$VERSION" --build-number=${{ github.run_number }} 2>&1 | tee apk-build.log; then
+              ok=1; break
+            fi
+            if grep -q "429" apk-build.log && [ $attempt -lt 3 ]; then
+              echo "::warning::Maven Central rate-limited the build (429); retrying in $((attempt * 60))s"
+              sleep $((attempt * 60))
+            else
+              break
+            fi
+          done
+          if [ $ok -ne 1 ]; then
             tail -60 apk-build.log | sed 's/^/::error::/'
             exit 1
           fi

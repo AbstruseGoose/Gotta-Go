@@ -150,20 +150,20 @@ const wallArt = <String, CatalogEntry>{
 
 /// Bathroom accessories: each one its own style and colour.
 const papers = <String, CatalogEntry>{
-  'holder': CatalogEntry('Paper Holder', 'Roll on a stand', 0),
-  'stack': CatalogEntry('Spare Rolls', 'A little pyramid', 15),
+  'stack': CatalogEntry('Spare Rolls', 'A little pyramid', 0),
+  'holder': CatalogEntry('Paper Holder', 'Roll on a stand', 15),
   'none': CatalogEntry('No Paper', 'Living dangerously', 0),
 };
 
 const mats = <String, CatalogEntry>{
-  'contour': CatalogEntry('Contour Mat', 'Hugs the base', 0),
+  'contour': CatalogEntry('Contour Mat', 'Hugs the base', 15),
   'round': CatalogEntry('Round Rug', 'Soft and simple', 15),
   'shag': CatalogEntry('Shag Mat', 'Deep pile', 30),
   'none': CatalogEntry('No Mat', 'Bare floor', 0),
 };
 
 const plungers = <String, CatalogEntry>{
-  'classic': CatalogEntry('Plunger', 'The classic', 0),
+  'classic': CatalogEntry('Plunger', 'The classic', 10),
   'bellows': CatalogEntry('Bellows Plunger', 'Heavy duty', 20),
   'none': CatalogEntry('No Plunger', 'Feeling lucky', 0),
 };
@@ -241,11 +241,11 @@ class ThroneConfig {
     this.wallColor = 'lilac',
     this.trimColor = 'white',
     this.wallArt = 'gottago',
-    this.paper = 'holder',
+    this.paper = 'stack',
     this.paperColor = 'white',
-    this.mat = 'contour',
+    this.mat = 'none',
     this.matColor = 'grape',
-    this.plunger = 'classic',
+    this.plunger = 'none',
     this.plungerColor = 'cherry',
     this.extras = const [],
   });
@@ -313,7 +313,11 @@ class ThroneConfig {
     }
 
     const b = basic;
-    final legacyOff = raw['accessories'] == false && raw['paper'] == null;
+    // Looks saved before accessories were split had a holder, contour mat and
+    // plunger (everyone who had one then owns them), or none if "off".
+    final legacy = raw['paper'] == null;
+    final legacyOff = legacy && raw['accessories'] == false;
+    String acc(String on, String fresh) => legacyOff ? 'none' : legacy ? on : fresh;
     return ThroneConfig(
       throne: pick('throne', thrones, b.throne),
       throneColor: pick('throneColor', throneColors, b.throneColor),
@@ -327,11 +331,11 @@ class ThroneConfig {
       trimColor: pick('trimColor', throneColors, b.trimColor),
       wallArt: pick('wallArt', ThroneConfigCatalog.art, b.wallArt),
       // Looks saved before accessories were split: "off" hid all three.
-      paper: pick('paper', papers, legacyOff ? 'none' : b.paper),
+      paper: pick('paper', papers, acc('holder', b.paper)),
       paperColor: pick('paperColor', throneColors, b.paperColor),
-      mat: pick('mat', mats, legacyOff ? 'none' : b.mat),
+      mat: pick('mat', mats, acc('contour', b.mat)),
       matColor: pick('matColor', throneColors, b.matColor),
-      plunger: pick('plunger', plungers, legacyOff ? 'none' : b.plunger),
+      plunger: pick('plunger', plungers, acc('classic', b.plunger)),
       plungerColor: pick('plungerColor', throneColors, b.plungerColor),
       extras: raw['extras'] is List
           ? (raw['extras'] as List).whereType<String>().toSet().take(maxExtras).toList()
