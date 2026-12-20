@@ -45,6 +45,8 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
 - **Decor**: toilet paper (spare rolls free, holder 15), bath mat (contour 15, round 15,
   shag 30) and plunger (classic 10, bellows 20), each in any colour, or switched off.
   Accounts from before the split keep their holder, contour mat and plunger.
+- **Staff perks**: admins own every shop item. Moderators and admins earn points for
+  hand-placed pins and off-site ratings (the 15-a-day cap still applies).
 - **Seasonal drops**: limited-time extras with a sale window (Throne Builder →
   SEASONAL tab). Owners keep them after the drop ends. Up to 3 worn at once.
 - **Ranks** (status, from lifetime points earned; spending never lowers them):
@@ -85,7 +87,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
 2. Run `supabase/migrations/20261217000000_init.sql`, then
    `supabase/migrations/20261218000000_players.sql`, then
    `supabase/migrations/20261220000000_wallet_shop.sql`, then
-   `supabase/migrations/20261221000000_accessory_prices.sql`.
+   `supabase/migrations/20261221000000_accessory_prices.sql`, then
+   `supabase/migrations/20261222000000_staff_perks.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.

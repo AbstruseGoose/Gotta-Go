@@ -69,7 +69,8 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
 
   void _set(ThroneConfig c) => setState(() => _draft = c);
 
-  List<CartItem> _cartFor(ThroneConfig c, Set<String> owned) => c.cart(owned, extra: ShopCatalog.lookup);
+  List<CartItem> _cartFor(ThroneConfig c, Set<String> owned) =>
+      AppScope.read(context).ownsEverything ? const [] : c.cart(owned, extra: ShopCatalog.lookup);
 
   Future<void> _save() async {
     final app = AppScope.read(context);
@@ -480,7 +481,8 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
   }
 
   List<Widget> _sections(ThroneConfig c, int balance) {
-    final owned = AppScope.of(context).owned;
+    final app = AppScope.of(context);
+    final owned = app.owned;
 
     Widget section(String title, Widget child, {String? aside}) => Padding(
           padding: const EdgeInsets.only(bottom: 18),
@@ -506,7 +508,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
     ({String tag, Color color, bool forSale}) status(String key, String id, int cost) {
       final slot = avatarSlots[key]!;
       if (cost == 0) return (tag: 'FREE', color: Palette.mint, forSale: false);
-      if (owned.contains(itemKey(slot, id))) return (tag: 'OWNED', color: Palette.mint, forSale: false);
+      if (app.ownsItem(itemKey(slot, id))) return (tag: 'OWNED', color: Palette.mint, forSale: false);
       if (key != 'throne' && c.comesWithThrone(key, id, owned)) {
         return (tag: 'WITH THRONE', color: Palette.gold, forSale: false);
       }
@@ -587,7 +589,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
     final theme = Theme.of(context);
     final all = ShopCatalog.extras.value;
     final live = all.where((e) => e.onSale).toList();
-    final mine = all.where((e) => !e.onSale && owned.contains(itemKey('extra', e.id))).toList();
+    final mine = all.where((e) => !e.onSale && AppScope.read(context).ownsItem(itemKey('extra', e.id))).toList();
 
     void toggle(ShopExtra e) {
       if (!c.wears(e.id) && c.extras.length >= maxExtras) {
@@ -598,7 +600,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
     }
 
     _Option tile(ShopExtra e) {
-      final have = owned.contains(itemKey('extra', e.id));
+      final have = AppScope.read(context).ownsItem(itemKey('extra', e.id));
       return _Option(
         label: e.name,
         note: e.note ?? '',
