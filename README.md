@@ -42,8 +42,9 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
   one rating per bathroom per 30 days, only within ~150 m, hand-placed pins don't earn,
   15 earned points a day max, points taken back (even below zero) when a moderator
   removes or hides a post.
-- **Decor**: toilet paper (holder, spare rolls), bath mat (contour, round, shag) and
-  plunger (classic, bellows), each in any colour, or switched off.
+- **Decor**: toilet paper (spare rolls free, holder 15), bath mat (contour 15, round 15,
+  shag 30) and plunger (classic 10, bellows 20), each in any colour, or switched off.
+  Accounts from before the split keep their holder, contour mat and plunger.
 - **Seasonal drops**: limited-time extras with a sale window (Throne Builder →
   SEASONAL tab). Owners keep them after the drop ends. Up to 3 worn at once.
 - **Ranks** (status, from lifetime points earned; spending never lowers them):
@@ -83,7 +84,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
    **It deletes the prototype's bathrooms/reviews/photos.** Auth accounts are kept.
 2. Run `supabase/migrations/20261217000000_init.sql`, then
    `supabase/migrations/20261218000000_players.sql`, then
-   `supabase/migrations/20261220000000_wallet_shop.sql`.
+   `supabase/migrations/20261220000000_wallet_shop.sql`, then
+   `supabase/migrations/20261221000000_accessory_prices.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.
