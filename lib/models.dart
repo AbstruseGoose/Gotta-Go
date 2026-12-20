@@ -438,3 +438,77 @@ class Report {
         createdAt: _t(j['created_at']),
       );
 }
+
+/// One item in the moderators' shared pool: a new bathroom to verify, or a
+/// report. Whoever picks it up first claims it; it leaves everyone else's list.
+class QueueItem {
+  QueueItem({
+    required this.id,
+    required this.kind,
+    required this.status,
+    this.bathroomId,
+    this.bathroomName,
+    this.bathroomAddress,
+    this.handPlaced = false,
+    this.addedBy,
+    this.report,
+    this.reporterName,
+    this.claimedBy,
+    this.claimedByName,
+    this.claimedAt,
+    this.createdAt,
+  });
+
+  final int id;
+
+  /// 'new_bathroom' or 'report'.
+  final String kind;
+
+  /// 'open', 'claimed' or 'done'.
+  final String status;
+  final String? bathroomId;
+  final String? bathroomName;
+  final String? bathroomAddress;
+  final bool handPlaced;
+  final Player? addedBy;
+  final Report? report;
+  final String? reporterName;
+  final String? claimedBy;
+  final String? claimedByName;
+  final DateTime? claimedAt;
+  final DateTime? createdAt;
+
+  bool get isReport => kind == 'report';
+
+  /// Claims lapse after 30 minutes (claim_timeout in SQL).
+  bool get claimLive =>
+      status == 'claimed' &&
+      claimedAt != null &&
+      DateTime.now().difference(claimedAt!) < const Duration(minutes: 30);
+
+  bool claimedByMe(String? me) => claimLive && claimedBy == me;
+
+  /// Up for grabs: open, or a claim that lapsed.
+  bool get available => status == 'open' || (status == 'claimed' && !claimLive);
+
+  factory QueueItem.fromJson(Map<String, dynamic> j) {
+    final b = j['bathroom'] as Map<String, dynamic>?;
+    final r = j['report'] as Map<String, dynamic>?;
+    return QueueItem(
+      id: (j['id'] as num).toInt(),
+      kind: j['kind'] as String,
+      status: j['status'] as String,
+      bathroomId: j['bathroom_id'] as String?,
+      bathroomName: b?['name'] as String?,
+      bathroomAddress: b?['address'] as String?,
+      handPlaced: b?['location_source'] == 'manual',
+      addedBy: Player.fromEmbed(b?['adder']),
+      report: r == null ? null : Report.fromJson(r),
+      reporterName: (r?['reporter'] as Map<String, dynamic>?)?['username'] as String?,
+      claimedBy: j['claimed_by'] as String?,
+      claimedByName: (j['claimer'] as Map<String, dynamic>?)?['username'] as String?,
+      claimedAt: _t(j['claimed_at']),
+      createdAt: _t(j['created_at']),
+    );
+  }
+}
