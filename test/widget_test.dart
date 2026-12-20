@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gotta_go/avatar/shop.dart';
 import 'package:gotta_go/avatar/throne.dart';
@@ -66,6 +68,21 @@ void main() {
     expect(ThroneConfig.fromJson(withTree.toJson()), withTree);
   });
 
+  test('accessories: styles, colours and older looks', () {
+    expect(ThroneConfig.basic.mat, 'contour');
+    expect(ThroneConfig.basic.cart({}), isEmpty);
+    final shag = ThroneConfig.basic.copyWith({'mat': 'shag', 'matColor': 'gold'});
+    expect(shag.cart({}).map((i) => i.key).toSet(), {'mat:shag', 'color:gold'});
+    // A colour for a switched-off accessory costs nothing.
+    expect(ThroneConfig.basic.copyWith({'plunger': 'none', 'plungerColor': 'gold'}).cart({}), isEmpty);
+    // Looks saved with "accessories off" hide all three.
+    final old = ThroneConfig.fromJson({'throne': 'classic', 'accessories': false});
+    expect([old.paper, old.mat, old.plunger], ['none', 'none', 'none']);
+    expect(old.accessories, isFalse);
+    expect(ThroneConfig.fromJson({'throne': 'classic', 'accessories': true}).mat, 'contour');
+    expect(ThroneConfig.fromJson(shag.toJson()), shag);
+  });
+
   test('ranks follow lifetime points', () {
     expect(rankFor(0).name, 'Rookie');
     expect(rankFor(24).name, 'Regular');
@@ -94,6 +111,14 @@ void main() {
     }
     for (final a in wallArt.keys.where((a) => a != 'none')) {
       expect(ThroneArt.names, contains('art_$a'));
+    }
+    for (final (kind, list) in [('paper', papers), ('mat', mats), ('plunger', plungers)]) {
+      for (final style in list.keys.where((k) => k != 'none')) {
+        expect(ThroneArt.names, containsAll(['acc_${kind}_$style', 'acc_${kind}_${style}_mask']));
+      }
+    }
+    for (final n in ThroneArt.names) {
+      expect(File('assets/throne/$n.png').existsSync(), isTrue, reason: n);
     }
   });
 }

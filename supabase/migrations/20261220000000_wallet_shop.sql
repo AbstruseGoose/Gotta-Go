@@ -90,11 +90,12 @@ update public.point_events set status = 'confirmed', confirmed_at = coalesce(con
 --   available_until window it can't be bought, but owners keep it.
 --   season          label for drops ("Winter 2026")
 --   layer, art_url  extras only: drawn behind the throne ('back') or in
---                   front of everything ('front'), full-size 480×450 PNG.
+--                   front of everything ('front'), full-size 480×450 PNG,
+--                   or an animated GIF/WebP that loops.
 -- ---------------------------------------------------------------------
 alter table public.catalog_items drop constraint if exists catalog_items_slot_check;
 alter table public.catalog_items add constraint catalog_items_slot_check
-  check (slot in ('throne', 'color', 'seat', 'floor', 'walls', 'art', 'extra'));
+  check (slot in ('throne', 'color', 'seat', 'floor', 'walls', 'art', 'paper', 'mat', 'plunger', 'extra'));
 
 alter table public.catalog_items
   add column if not exists price integer,
@@ -112,6 +113,35 @@ alter table public.catalog_items add constraint catalog_items_price_check check 
 alter table public.catalog_items add constraint catalog_items_extra_art
   check (slot <> 'extra' or (layer is not null and art_url is not null));
 
+-- Accessories, split up: each has its own style and colour.
+insert into public.catalog_items (slot, id, name, note, price, sort_order) values
+  ('paper',   'holder',  'Paper Holder',    'Roll on a stand',    0,  0),
+  ('paper',   'stack',   'Spare Rolls',     'A little pyramid',   15, 1),
+  ('paper',   'none',    'No Paper',        'Living dangerously', 0,  9),
+  ('mat',     'contour', 'Contour Mat',     'Hugs the base',      0,  0),
+  ('mat',     'round',   'Round Rug',       'Soft and simple',    15, 1),
+  ('mat',     'shag',    'Shag Mat',        'Deep pile',          30, 2),
+  ('mat',     'none',    'No Mat',          'Bare floor',         0,  9),
+  ('plunger', 'classic', 'Plunger',         'The classic',        0,  0),
+  ('plunger', 'bellows', 'Bellows Plunger', 'Heavy duty',         20, 1),
+  ('plunger', 'none',    'No Plunger',      'Feeling lucky',      0,  9),
+  ('color',   'grape',   'Grape',           null,                 0,  20),
+  ('color',   'cherry',  'Cherry',          null,                 0,  21)
+on conflict (slot, id) do nothing;
+
+-- Avatar field → catalogue slot, now with the accessories.
+create or replace function public.avatar_slot(key text)
+returns text language sql immutable as $$
+  select case key
+    when 'throne' then 'throne' when 'seat' then 'seat' when 'floor' then 'floor'
+    when 'walls' then 'walls' when 'wallArt' then 'art'
+    when 'paper' then 'paper' when 'mat' then 'mat' when 'plunger' then 'plunger'
+    when 'throneColor' then 'color' when 'seatColor' then 'color' when 'floorColor' then 'color'
+    when 'floorAccent' then 'color' when 'wallColor' then 'color' when 'trimColor' then 'color'
+    when 'paperColor' then 'color' when 'matColor' then 'color' when 'plungerColor' then 'color'
+  end
+$$;
+
 create or replace function public.on_sale(i public.catalog_items)
 returns boolean language sql stable as $$
   select (i.available_from is null or i.available_from <= now())
@@ -122,11 +152,11 @@ $$;
 insert into public.catalog_items
   (slot, id, name, note, min_points, price, sort_order, season, layer, art_url, available_from, available_until)
 values
-  ('extra', 'w26_lights', 'String Lights', 'Strung along the walls', 0, 30, 100, 'Winter 2026', 'back',
-   'https://abstrusegoose.github.io/Gotta-Go/shop/winter-2026/lights.png',
+  ('extra', 'w26_lights', 'String Lights', 'Twinkling along the walls', 0, 30, 100, 'Winter 2026', 'back',
+   'https://abstrusegoose.github.io/Gotta-Go/shop/winter-2026/lights.gif',
    '2026-12-19 00:00-05', '2027-01-07 00:00-05'),
-  ('extra', 'w26_snow', 'Snow Day', 'Flurries on the walls', 0, 40, 101, 'Winter 2026', 'back',
-   'https://abstrusegoose.github.io/Gotta-Go/shop/winter-2026/snow.png',
+  ('extra', 'w26_snow', 'Snow Day', 'Snow falling in your room', 0, 40, 101, 'Winter 2026', 'front',
+   'https://abstrusegoose.github.io/Gotta-Go/shop/winter-2026/snow.gif',
    '2026-12-19 00:00-05', '2027-01-07 00:00-05'),
   ('extra', 'w26_tree', 'Little Tree', 'A tree in the corner', 0, 60, 102, 'Winter 2026', 'back',
    'https://abstrusegoose.github.io/Gotta-Go/shop/winter-2026/tree.png',
@@ -302,6 +332,21 @@ begin
     end if;
     -- The pattern colour only shows on patterned floors.
     if k = 'floorAccent' and (cfg ->> 'floor') in ('plain', 'carpet') then continue; end if;
+    if not public.owns_item(p_user, s, v) then
+      select name into nm from public.catalog_items where slot = s and id = v;
+      return 'You don''t own ' || nm || ' yet';
+    end if;
+  end loop;
+  -- Accessories (optional: looks saved before the split don't have them).
+  foreach k in array array['paper', 'mat', 'plunger', 'paperColor', 'matColor', 'plungerColor'] loop
+    v := cfg ->> k;
+    if v is null then continue; end if;
+    -- A colour for an accessory that's switched off doesn't count.
+    if k like '%Color' and (cfg ->> replace(k, 'Color', '')) = 'none' then continue; end if;
+    s := public.avatar_slot(k);
+    if not exists (select 1 from public.catalog_items where slot = s and id = v) then
+      return 'That avatar has an item that doesn''t exist';
+    end if;
     if not public.owns_item(p_user, s, v) then
       select name into nm from public.catalog_items where slot = s and id = v;
       return 'You don''t own ' || nm || ' yet';

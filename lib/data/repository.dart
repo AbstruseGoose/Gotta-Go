@@ -157,7 +157,7 @@ class Repository {
     final uid = db.auth.currentUser!.id;
     final ext = extension.toLowerCase().replaceAll('.', '');
     final safeExt = const {'jpg', 'jpeg', 'png', 'webp', 'heic'}.contains(ext) ? ext : 'jpg';
-    final path = '$uid/$bathroomId/${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+    final path = '$uid/$bathroomId/${DateTime.now().microsecondsSinceEpoch}_${_seq++}.$safeExt';
     await db.storage.from(AppConfig.photoBucket).uploadBinary(
           path,
           bytes,
@@ -169,6 +169,8 @@ class Repository {
       'caption': caption,
     });
   }
+
+  static int _seq = 0;
 
   static String _mime(String ext) => switch (ext) {
         'png' => 'image/png',

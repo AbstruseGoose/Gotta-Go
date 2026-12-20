@@ -14,6 +14,10 @@ import '../widgets/common.dart';
 
 enum _Tab { seasonal, throne, seat, floor, walls, extras }
 
+extension on _Tab {
+  String get label => this == _Tab.extras ? 'DECOR' : name.toUpperCase();
+}
+
 /// Build your avatar: a pixel bathroom around your throne.
 class ThroneBuilderScreen extends StatefulWidget {
   const ThroneBuilderScreen({super.key});
@@ -357,7 +361,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     onPressed: () => setState(() => _tab = t),
-                    child: Text(t.name.toUpperCase()),
+                    child: Text(t.label),
                   ),
                 ),
               ),
@@ -468,7 +472,7 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
                 foregroundColor: _tab == t ? p.ink : p.text,
               ),
               onPressed: () => setState(() => _tab = t),
-              child: Text(t.name.toUpperCase()),
+              child: Text(t.label),
             ),
           ),
       ],
@@ -567,27 +571,12 @@ class _ThroneBuilderScreenState extends State<ThroneBuilderScreen> {
       case _Tab.extras:
         return [
           section('Wall art', options('wallArt', wallArt, (id) => _set(c.copyWith({'wallArt': id})))),
-          section(
-            'Accessories',
-            _OptionGrid(items: [
-              _Option(
-                label: 'Accessories on',
-                note: 'Paper, brush, plunger, mat',
-                selected: c.accessories,
-                tag: 'FREE',
-                tagColor: Palette.mint,
-                onTap: () => _set(c.copyWith({'accessories': true})),
-              ),
-              _Option(
-                label: 'Accessories off',
-                note: 'Just the throne',
-                selected: !c.accessories,
-                tag: 'FREE',
-                tagColor: Palette.mint,
-                onTap: () => _set(c.copyWith({'accessories': false})),
-              ),
-            ]),
-          ),
+          section('Toilet paper', options('paper', papers, (id) => _set(c.copyWith({'paper': id})))),
+          if (c.paper != 'none') section('Paper colour', swatches('paperColor')),
+          section('Bath mat', options('mat', mats, (id) => _set(c.copyWith({'mat': id})))),
+          if (c.mat != 'none') section('Mat colour', swatches('matColor')),
+          section('Plunger', options('plunger', plungers, (id) => _set(c.copyWith({'plunger': id})))),
+          if (c.plunger != 'none') section('Plunger colour', swatches('plungerColor')),
         ];
     }
   }

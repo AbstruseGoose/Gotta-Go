@@ -26,6 +26,11 @@ class _BathroomScreenState extends State<BathroomScreen> {
   bool _loading = true;
   String? _error;
   bool _uploading = false;
+  int _uploadDone = 0;
+  int _uploadTotal = 0;
+
+  /// Most photos picked from the gallery at once.
+  static const _maxPhotos = 10;
   Set<String> _helpful = {};
 
   @override
@@ -104,6 +109,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
               title: const Text('Choose from gallery'),
+              subtitle: const Text('Pick up to 10 at once'),
               onTap: () => Navigator.pop(context, ImageSource.gallery),
             ),
           ],
@@ -111,27 +117,43 @@ class _BathroomScreenState extends State<BathroomScreen> {
       ),
     );
     if (source == null) return;
-    final file = await ImagePicker().pickImage(
-      source: source,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 80,
-    );
-    if (file == null) return;
-    setState(() => _uploading = true);
-    try {
-      final bytes = await file.readAsBytes();
-      final name = file.name;
-      final ext = name.contains('.') ? name.split('.').last : 'jpg';
-      await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext);
-      if (!mounted) return;
-      showSnack(context, 'Photo added. Thanks!');
+    final picker = ImagePicker();
+    final files = source == ImageSource.gallery
+        ? await picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: _maxPhotos)
+        : [?await picker.pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 80)];
+    if (files.isEmpty || !mounted) return;
+    final picked = files.take(_maxPhotos).toList();
+    setState(() {
+      _uploading = true;
+      _uploadDone = 0;
+      _uploadTotal = picked.length;
+    });
+    var added = 0;
+    Object? error;
+    for (final file in picked) {
+      try {
+        final bytes = await file.readAsBytes();
+        final name = file.name;
+        final ext = name.contains('.') ? name.split('.').last : 'jpg';
+        await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext);
+        added++;
+      } catch (e) {
+        error ??= e;
+      }
+      if (mounted) setState(() => _uploadDone++);
+    }
+    if (!mounted) return;
+    setState(() => _uploading = false);
+    if (error != null && added == 0) {
+      showSnack(context, friendlyError(error));
+    } else if (error != null) {
+      showSnack(context, '$added of ${picked.length} photos added. Some didn\'t upload.');
+    } else {
+      showSnack(context, added == 1 ? 'Photo added. Thanks!' : '$added photos added. Thanks!');
+    }
+    if (added > 0) {
       AppScope.read(context).refreshUser();
       _load();
-    } catch (e) {
-      if (mounted) showSnack(context, friendlyError(e));
-    } finally {
-      if (mounted) setState(() => _uploading = false);
     }
   }
 
@@ -488,13 +510,22 @@ class _BathroomScreenState extends State<BathroomScreen> {
               ),
               onPressed: _uploading ? null : _addPhoto,
               child: _uploading
-                  ? const CircularProgressIndicator()
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(),
+                        if (_uploadTotal > 1) ...[
+                          const SizedBox(height: 8),
+                          Text('${_uploadDone + 1 > _uploadTotal ? _uploadTotal : _uploadDone + 1} of $_uploadTotal'),
+                        ],
+                      ],
+                    )
                   : const Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.add_a_photo_outlined, size: 32),
                         SizedBox(height: 6),
-                        Text('Add photo'),
+                        Text('Add photos'),
                       ],
                     ),
             ),

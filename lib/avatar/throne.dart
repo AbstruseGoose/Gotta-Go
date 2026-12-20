@@ -85,6 +85,8 @@ const throneColors = <String, ThroneColor>{
   'forest': ThroneColor('Parlor Green', '#2f5d50', 50),
   'gold': ThroneColor('Gold', '#e8b64a', 100),
   'neon': ThroneColor('Neon', '#4af2e0', 100),
+  'grape': ThroneColor('Grape', '#7b4fa0', 0),
+  'cherry': ThroneColor('Cherry', '#d94a4a', 0),
 };
 
 const thrones = <String, ThroneModel>{
@@ -146,14 +148,39 @@ const wallArt = <String, CatalogEntry>{
   'porthole': CatalogEntry('Porthole', 'Future', 100),
 };
 
+/// Bathroom accessories: each one its own style and colour.
+const papers = <String, CatalogEntry>{
+  'holder': CatalogEntry('Paper Holder', 'Roll on a stand', 0),
+  'stack': CatalogEntry('Spare Rolls', 'A little pyramid', 15),
+  'none': CatalogEntry('No Paper', 'Living dangerously', 0),
+};
+
+const mats = <String, CatalogEntry>{
+  'contour': CatalogEntry('Contour Mat', 'Hugs the base', 0),
+  'round': CatalogEntry('Round Rug', 'Soft and simple', 15),
+  'shag': CatalogEntry('Shag Mat', 'Deep pile', 30),
+  'none': CatalogEntry('No Mat', 'Bare floor', 0),
+};
+
+const plungers = <String, CatalogEntry>{
+  'classic': CatalogEntry('Plunger', 'The classic', 0),
+  'bellows': CatalogEntry('Bellows Plunger', 'Heavy duty', 20),
+  'none': CatalogEntry('No Plunger', 'Feeling lucky', 0),
+};
+
 /// The colour fields of a config.
-const colorKeys = ['throneColor', 'seatColor', 'floorColor', 'floorAccent', 'wallColor', 'trimColor'];
+const colorKeys = [
+  'throneColor', 'seatColor', 'floorColor', 'floorAccent', 'wallColor', 'trimColor',
+  'paperColor', 'matColor', 'plungerColor',
+];
 
 /// Avatar field → shop slot (avatar_slot in SQL).
 const avatarSlots = {
   'throne': 'throne', 'seat': 'seat', 'floor': 'floor', 'walls': 'walls', 'wallArt': 'art',
   'throneColor': 'color', 'seatColor': 'color', 'floorColor': 'color', 'floorAccent': 'color',
   'wallColor': 'color', 'trimColor': 'color',
+  'paper': 'paper', 'mat': 'mat', 'plunger': 'plunger',
+  'paperColor': 'color', 'matColor': 'color', 'plungerColor': 'color',
 };
 
 /// Most extras worn at once.
@@ -174,6 +201,12 @@ CatalogEntry? builtInItem(String slot, String id) {
       return walls[id];
     case 'art':
       return wallArt[id];
+    case 'paper':
+      return papers[id];
+    case 'mat':
+      return mats[id];
+    case 'plunger':
+      return plungers[id];
     case 'color':
       final c = throneColors[id];
       return c == null ? null : CatalogEntry(c.name, '', c.cost);
@@ -208,7 +241,12 @@ class ThroneConfig {
     this.wallColor = 'lilac',
     this.trimColor = 'white',
     this.wallArt = 'gottago',
-    this.accessories = true,
+    this.paper = 'holder',
+    this.paperColor = 'white',
+    this.mat = 'contour',
+    this.matColor = 'grape',
+    this.plunger = 'classic',
+    this.plungerColor = 'cherry',
     this.extras = const [],
   });
 
@@ -226,7 +264,15 @@ class ThroneConfig {
   final String wallColor;
   final String trimColor;
   final String wallArt;
-  final bool accessories;
+  final String paper;
+  final String paperColor;
+  final String mat;
+  final String matColor;
+  final String plunger;
+  final String plungerColor;
+
+  /// Any accessory showing (older app versions read this).
+  bool get accessories => paper != 'none' || mat != 'none' || plunger != 'none';
 
   /// Seasonal extras worn (ids from the shop), at most [maxExtras].
   final List<String> extras;
@@ -243,11 +289,17 @@ class ThroneConfig {
         'wallColor': wallColor,
         'trimColor': trimColor,
         'wallArt': wallArt,
+        'paper': paper,
+        'paperColor': paperColor,
+        'mat': mat,
+        'matColor': matColor,
+        'plunger': plunger,
+        'plungerColor': plungerColor,
         'accessories': accessories,
         'extras': extras,
       };
 
-  String value(String key) => toJson()[key] as String;
+  String value(String key) => toJson()[key].toString();
 
   bool wears(String extraId) => extras.contains(extraId);
 
@@ -261,6 +313,7 @@ class ThroneConfig {
     }
 
     const b = basic;
+    final legacyOff = raw['accessories'] == false && raw['paper'] == null;
     return ThroneConfig(
       throne: pick('throne', thrones, b.throne),
       throneColor: pick('throneColor', throneColors, b.throneColor),
@@ -273,7 +326,13 @@ class ThroneConfig {
       wallColor: pick('wallColor', throneColors, b.wallColor),
       trimColor: pick('trimColor', throneColors, b.trimColor),
       wallArt: pick('wallArt', ThroneConfigCatalog.art, b.wallArt),
-      accessories: raw['accessories'] is bool ? raw['accessories'] as bool : b.accessories,
+      // Looks saved before accessories were split: "off" hid all three.
+      paper: pick('paper', papers, legacyOff ? 'none' : b.paper),
+      paperColor: pick('paperColor', throneColors, b.paperColor),
+      mat: pick('mat', mats, legacyOff ? 'none' : b.mat),
+      matColor: pick('matColor', throneColors, b.matColor),
+      plunger: pick('plunger', plungers, legacyOff ? 'none' : b.plunger),
+      plungerColor: pick('plungerColor', throneColors, b.plungerColor),
       extras: raw['extras'] is List
           ? (raw['extras'] as List).whereType<String>().toSet().take(maxExtras).toList()
           : const [],
@@ -290,6 +349,12 @@ class ThroneConfig {
     final t = thrones[id]!;
     return copyWith({'throne': id, 'throneColor': t.color, ...t.decor});
   }
+
+  /// A colour for an accessory that's switched off doesn't show (or cost).
+  bool hiddenColor(String key) =>
+      (key == 'paperColor' && paper == 'none') ||
+      (key == 'matColor' && mat == 'none') ||
+      (key == 'plungerColor' && plunger == 'none');
 
   ThroneConfig toggleExtra(String id) {
     final next = wears(id) ? (extras.toList()..remove(id)) : [...extras, id];
@@ -309,6 +374,7 @@ class ThroneConfig {
     final out = <String, CartItem>{};
     for (final key in avatarSlots.keys) {
       if (key == 'floorAccent' && !patternedFloors.contains(floor)) continue;
+      if (hiddenColor(key)) continue;
       final id = value(key);
       final slot = avatarSlots[key]!;
       final item = builtInItem(slot, id);
