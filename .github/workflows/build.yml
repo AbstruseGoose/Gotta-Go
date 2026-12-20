@@ -25,6 +25,31 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+
+      # Maven Central rate-limits busy CI runners (HTTP 429). Fetch its files
+      # from Google's official mirror of Maven Central instead.
+      - name: Use the Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def useMirror = { RepositoryHandler repos ->
+            repos.configureEach { r ->
+              if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) {
+                r.url = mirror
+              }
+            }
+          }
+          beforeSettings { settings ->
+            useMirror(settings.pluginManagement.repositories)
+            useMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+            useMirror(repositories)
+            buildscript { useMirror(repositories) }
+          }
+          GRADLE
 
       - uses: subosito/flutter-action@v2
         with:
@@ -75,6 +100,17 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "GOTTAGO_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      - name: Build web
+        run: |
+          flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+          cp build/web/index.html build/web/404.html
+
+      - name: Upload Pages bundle
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
       - name: Build APK
         env:
           GOTTAGO_KEYSTORE_PASSWORD: ${{ secrets.GOTTAGO_KEYSTORE_PASSWORD }}
@@ -113,11 +149,6 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "dist/GottaGo-v$VERSION.apk"
           ls -la dist
 
-      - name: Build web
-        run: |
-          flutter build web --release --base-href "/${{ github.event.repository.name }}/"
-          cp build/web/index.html build/web/404.html
-
       - uses: actions/upload-artifact@v4
         with:
           name: GottaGo-apk
@@ -126,12 +157,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: GottaGo-web
-          path: build/web
-
-      - name: Upload Pages bundle
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
-        with:
           path: build/web
 
       - name: Attach APK to release
@@ -144,8 +169,9 @@ jobs:
 
   # Publishes the web app to GitHub Pages from main.
   # One-time setup: repo Settings → Pages → Source: "GitHub Actions".
+  # Runs even if the APK build fails, so the website (and shop art) still ship.
   deploy-web:
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
