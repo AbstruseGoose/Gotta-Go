@@ -1,0 +1,7 @@
+Analyzing lib...
+
+   info - config.dart:5:52 - Angle brackets will be interpreted as HTML. Try using backticks around the content with angle brackets, or try replacing `<` with `&lt;` and `>` with `&gt;`. - unintended_html_in_doc_comment
+   info - main.dart:93:40 - 'MaterialUiCompatibilityBridge' is deprecated and shouldn't be used. MaterialUiCompatibilityBridge is a temporary migration utility intended for use only while dependencies are being migrated to package:material_ui. This feature was deprecated to indicate it will be removed in a future release. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+   info - main.dart:93:40 - 'MaterialUiCompatibilityBridge.new' is deprecated and shouldn't be used. MaterialUiCompatibilityBridge is a temporary migration utility intended for use only while dependencies are being migrated to package:material_ui. This feature was deprecated to indicate it will be removed in a future release. Try replacing the use of the deprecated member with the replacement. - deprecated_member_use
+
+3 issues found.
