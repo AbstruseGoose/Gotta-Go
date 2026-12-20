@@ -49,6 +49,12 @@ class ExtraArt {
 
   static ui.Image? ready(String url) => _ready[url];
 
+  /// Tests and screenshots: use this image for [url] instead of fetching.
+  static void preload(String url, ui.Image image) {
+    _ready[url] = image;
+    _loading[url] = Future.value(image);
+  }
+
   static Future<ui.Image?> load(String url) => _loading[url] ??= _fetch(url);
 
   static Future<ui.Image?> _fetch(String url) {

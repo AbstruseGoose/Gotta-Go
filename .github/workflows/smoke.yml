@@ -1,0 +1,23 @@
+name: smoke-check
+on:
+  push:
+    branches: [wallet-shop]
+    paths: ['.github/smoke-run.txt']
+permissions:
+  contents: write
+jobs:
+  golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: dart analyze lib 2>&1 | tail -20 | tee analyze.log
+      - run: flutter test --update-goldens test/golden/render_test.dart 2>&1 | tail -60 | tee golden.log; ls test/golden
+      - name: Publish
+        run: |
+          mkdir -p /tmp/out; cp test/golden/*.png golden.log analyze.log /tmp/out/ 2>/dev/null || true
+          git config user.name smoke-bot; git config user.email actions@users.noreply.github.com
+          git checkout --orphan smoke-results; git rm -rfq .; cp /tmp/out/* .
+          git add -A; git commit -qm golden; git push -f origin smoke-results
