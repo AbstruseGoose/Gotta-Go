@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../avatar/shop.dart';
@@ -230,6 +231,57 @@ class Repository {
       'review_id': reviewId,
       'photo_id': photoId,
     });
+  }
+
+  // --------------------------------------------------- blocking, terms, account
+
+  static Future<Set<String>> blockedIds() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return {};
+    final rows = await db.from('user_blocks').select('blocked_id').eq('blocker_id', uid);
+    return rows.map((r) => r['blocked_id'] as String).toSet();
+  }
+
+  static Future<List<Player>> blockedPlayers() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await db
+        .from('user_blocks')
+        .select('blocked:profiles!blocked_id($playerColumns)')
+        .eq('blocker_id', uid)
+        .order('created_at', ascending: false);
+    return rows.map((r) => Player.fromEmbed(r['blocked'])).whereType<Player>().toList();
+  }
+
+  static Future<void> block(String userId) async {
+    await db.from('user_blocks').upsert({'blocked_id': userId}, onConflict: 'blocker_id,blocked_id');
+  }
+
+  static Future<void> unblock(String userId) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) return;
+    await db.from('user_blocks').delete().eq('blocker_id', uid).eq('blocked_id', userId);
+  }
+
+  static Future<void> acceptTerms(int version) => db.rpc('accept_terms', params: {'p_version': version});
+
+  /// Deletes the signed-in account: photo files first (storage), then the
+  /// account and everything tied to it. Bathrooms they added stay, unlinked.
+  static Future<void> deleteMyAccount() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) throw Exception('Sign in first');
+    final rows = await db.from('photos').select('storage_path').eq('user_id', uid);
+    final paths = rows.map((r) => r['storage_path'] as String).toList();
+    for (var i = 0; i < paths.length; i += 100) {
+      final chunk = paths.sublist(i, (i + 100).clamp(0, paths.length));
+      try {
+        await db.storage.from(AppConfig.photoBucket).remove(chunk);
+      } catch (e) {
+        debugPrint('photo file cleanup failed: $e');
+      }
+    }
+    await db.rpc('delete_my_account');
+    await db.auth.signOut();
   }
 
   // ------------------------------------------------------------- check-ins

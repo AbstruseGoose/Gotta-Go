@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../data/repository.dart';
+import '../widgets/legal.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/pixel.dart';
@@ -22,6 +23,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _password = TextEditingController();
   final _name = TextEditingController();
   bool _signUp = false;
+  bool _agree = false;
   bool _busy = false;
   bool _obscure = true;
   String? _notice;
@@ -43,6 +45,10 @@ class _AuthScreenState extends State<AuthScreen> {
     final app = AppScope.read(context);
     try {
       if (_signUp) {
+        if (!_agree) {
+          showSnack(context, 'Please agree to the Terms of Use to create an account.');
+          return;
+        }
         if (!await Repository.usernameAvailable(_name.text.trim())) {
           if (mounted) showSnack(context, 'That username is taken — try another.');
           return;
@@ -51,7 +57,7 @@ class _AuthScreenState extends State<AuthScreen> {
           email: _email.text.trim(),
           password: _password.text,
           emailRedirectTo: AppConfig.confirmUrl,
-          data: {'username': _name.text.trim()},
+          data: {'username': _name.text.trim(), 'terms_version': AppConfig.termsVersion},
         );
         if (res.session == null) {
           if (!mounted) return;
@@ -156,9 +162,13 @@ class _AuthScreenState extends State<AuthScreen> {
                   validator: (v) => (v == null || v.length < 8) ? 'At least 8 characters' : null,
                   onFieldSubmitted: (_) => _submit(),
                 ),
+                if (_signUp) ...[
+                  const SizedBox(height: 8),
+                  TermsCheckbox(value: _agree, onChanged: (v) => setState(() => _agree = v)),
+                ],
                 const SizedBox(height: 20),
                 FilledButton(
-                  onPressed: _busy ? null : _submit,
+                  onPressed: _busy || (_signUp && !_agree) ? null : _submit,
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   child: _busy
                       ? const SizedBox(

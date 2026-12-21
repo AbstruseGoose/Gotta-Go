@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config.dart';
 import '../data/repository.dart';
 import '../models.dart';
 
@@ -35,6 +36,31 @@ class AppState extends ChangeNotifier {
   /// Shop items the player owns ('slot:id').
   Set<String> owned = {};
 
+  /// Players this player has blocked: their posts are hidden.
+  Set<String> blocked = {};
+
+  bool isBlocked(String? userId) => userId != null && blocked.contains(userId);
+
+  Future<void> block(String userId) async {
+    await Repository.block(userId);
+    blocked = {...blocked, userId};
+    notifyListeners();
+  }
+
+  Future<void> unblock(String userId) async {
+    await Repository.unblock(userId);
+    blocked = {...blocked}..remove(userId);
+    notifyListeners();
+  }
+
+  /// Signed in but hasn't accepted the current Terms of Use.
+  bool get needsTerms => profile != null && profile!.termsVersion < AppConfig.termsVersion;
+
+  Future<void> acceptTerms() async {
+    await Repository.acceptTerms(AppConfig.termsVersion);
+    await refreshUser();
+  }
+
   LatLng? location;
   double? locationAccuracy;
   String? locationError;
@@ -54,6 +80,7 @@ class AppState extends ChangeNotifier {
       profile = null;
       favorites = {};
       owned = {};
+      blocked = {};
       notifyListeners();
       return;
     }
@@ -61,6 +88,7 @@ class AppState extends ChangeNotifier {
       profile = await Repository.myProfile();
       favorites = await Repository.favoriteIds();
       owned = await Repository.myItems();
+      blocked = await Repository.blockedIds();
     } catch (e) {
       debugPrint('refreshUser failed: $e');
     }

@@ -7,8 +7,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'avatar/shop.dart';
 import 'config.dart';
 import 'util/updates.dart';
+import 'widgets/legal.dart';
 import 'widgets/update_banner.dart';
 import 'screens/admin_screen.dart';
+import 'screens/delete_account_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/bathroom_screen.dart';
 import 'screens/edit_bathroom_screen.dart';
@@ -54,6 +56,7 @@ final _router = GoRouter(
     GoRoute(path: '/me', builder: (_, _) => const ProfileScreen()),
     GoRoute(path: '/admin', builder: (_, _) => const AdminScreen()),
     GoRoute(path: '/avatar', builder: (_, _) => const ThroneBuilderScreen()),
+    GoRoute(path: '/delete-account', builder: (_, _) => const DeleteAccountScreen()),
     GoRoute(path: '/leaderboard', builder: (_, _) => const LeaderboardScreen()),
     GoRoute(
       path: '/b/:id',
@@ -93,7 +96,7 @@ class GottaGoApp extends StatelessWidget {
           themeMode: mode,
           routerConfig: _router,
           // flutter_map's built-in widgets still use the legacy Material library.
-          builder: (context, child) => MaterialUiCompatibilityBridge(child: UpdateGate(child: child!)),
+          builder: (context, child) => MaterialUiCompatibilityBridge(child: UpdateGate(child: TermsGate(child: child!))),
         ),
       ),
     );

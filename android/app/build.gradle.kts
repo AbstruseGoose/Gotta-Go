@@ -6,10 +6,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing. If android/key.properties exists (or the GOTTAGO_* env vars
-// are set in CI), that keystore signs the build — use this for the Play Store.
-// Otherwise the shared beta keystore in this folder is used, so every
-// sideloaded APK has the same signature and installs as an update.
+// Signing.
+//  * Sideloaded APKs always use the shared beta keystore in this folder, so
+//    every APK has the same signature and installs as an update.
+//  * Play Store App Bundles use the private upload key: set GOTTAGO_SIGNING=play
+//    plus GOTTAGO_KEYSTORE_PATH / _PASSWORD / GOTTAGO_KEY_ALIAS / _PASSWORD (CI
+//    does this from secrets), or put them in android/key.properties locally.
 val keyProps = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -19,7 +21,8 @@ fun signingValue(prop: String, env: String): String? =
 
 android {
     namespace = "com.abstrusenetworks.gotta_go"
-    compileSdk = flutter.compileSdkVersion
+    // Google Play requires new apps and updates to target Android 16 (API 36).
+    compileSdk = maxOf(flutter.compileSdkVersion, 36)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -32,7 +35,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(flutter.targetSdkVersion, 36)
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -61,7 +64,13 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("beta")
+            val playKey = System.getenv("GOTTAGO_SIGNING") == "play" || keyProps.getProperty("storeFile") != null
+            signingConfig = if (playKey) {
+                signingConfigs.findByName("release")
+                    ?: throw GradleException("GOTTAGO_SIGNING=play but no upload keystore is configured")
+            } else {
+                signingConfigs.getByName("beta")
+            }
         }
     }
 }
