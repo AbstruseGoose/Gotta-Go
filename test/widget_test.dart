@@ -135,7 +135,7 @@ void main() {
     expect(zoned.toUtc().hour, 19);
     expect(parseExifDate('0000:00:00 00:00:00'), isNull);
     expect(parseExifDate(null), isNull);
-    expect(parseGpsCoordinate('[36, 7, 4521/100]', 'N')!, closeTo(36.12589, 0.0001));
+    expect(parseGpsCoordinate('[36, 7, 4521/100]', 'N')!, closeTo(36.129225, 0.0001));
     expect(parseGpsCoordinate('[84, 6, 0]', 'W')!, closeTo(-84.1, 0.0001));
     expect(parseGpsCoordinate('garbage', 'N'), isNull);
   });
