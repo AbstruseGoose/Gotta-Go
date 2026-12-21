@@ -69,6 +69,10 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
   installs anything itself (Play Store rules). To force very old versions to update,
   set `min_android_version` in Supabase → Table Editor → `app_config`. Play Store
   builds: add `--dart-define=STORE=play` and the button opens the Play listing instead.
+- **Google Play basics**: Terms of Use accepted at sign-up (and once by existing
+  players), block players, delete your account in the app or on the web, privacy
+  policy and terms pages (`web/privacy.html`, `web/terms.html`,
+  `web/delete-account.html`). Publishing steps: `store/PLAY_STORE.md`.
 - **Moderation pool**: new unverified bathrooms and reports go into one shared pool
   (Moderation → Pool). The first moderator or admin to tap TAKE IT claims an item and
   it leaves everyone else's list, live. Verify / hide / resolve / dismiss finishes it;
@@ -120,7 +124,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
    `supabase/migrations/20261222000000_staff_perks.sql`, then
    `supabase/migrations/20261223000000_mod_queue.sql`, then
    `supabase/migrations/20261224000000_social.sql`, then
-   `supabase/migrations/20261225000000_app_config.sql`.
+   `supabase/migrations/20261225000000_app_config.sql`, then
+   `supabase/migrations/20261226000000_play_ready.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.

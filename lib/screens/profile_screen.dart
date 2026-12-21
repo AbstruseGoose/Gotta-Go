@@ -3,11 +3,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../avatar/throne.dart';
+import '../config.dart';
 import '../data/repository.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../util/updates.dart';
+import '../widgets/legal.dart';
 import '../widgets/update_banner.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
@@ -317,12 +319,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 },
               ),
             ListTile(
+              leading: const Icon(Icons.block),
+              title: const Text('Blocked players'),
+              subtitle: Text(app.blocked.isEmpty ? 'None' : '${app.blocked.length} blocked'),
+              onTap: () => showDialog<void>(context: context, builder: (_) => const _BlockedDialog()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.policy_outlined),
+              title: const Text('Privacy Policy'),
+              onTap: () => openLegal(AppConfig.privacyUrl),
+            ),
+            ListTile(
+              leading: const Icon(Icons.gavel_outlined),
+              title: const Text('Terms of Use'),
+              onTap: () => openLegal(AppConfig.termsUrl),
+            ),
+            ListTile(
               leading: const Icon(Icons.logout),
               title: const Text('Sign out'),
               onTap: () async {
                 await app.signOut();
                 if (context.mounted) context.pop();
               },
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_forever_outlined, color: Theme.of(context).colorScheme.error),
+              title: Text('Delete account', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              onTap: () => context.push('/delete-account'),
             ),
           ],
         ),
@@ -397,6 +420,66 @@ class _UsernameDialogState extends State<_UsernameDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(onPressed: _checking ? null : _submit, child: const Text('Save')),
       ],
+    );
+  }
+}
+
+class _BlockedDialog extends StatefulWidget {
+  const _BlockedDialog();
+
+  @override
+  State<_BlockedDialog> createState() => _BlockedDialogState();
+}
+
+class _BlockedDialogState extends State<_BlockedDialog> {
+  List<Player>? _players;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await Repository.blockedPlayers();
+      if (mounted) setState(() => _players = p);
+    } catch (e) {
+      if (mounted) setState(() => _players = []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final players = _players;
+    return AlertDialog(
+      title: const Text('Blocked players'),
+      content: SizedBox(
+        width: 360,
+        child: players == null
+            ? const Center(child: CircularProgressIndicator())
+            : players.isEmpty
+                ? const Text("You haven't blocked anyone.")
+                : ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final p in players)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: AvatarView(avatar: p.avatar, size: 36),
+                          title: Text(p.username),
+                          trailing: TextButton(
+                            onPressed: () async {
+                              await AppScope.read(context).unblock(p.id);
+                              _load();
+                            },
+                            child: const Text('Unblock'),
+                          ),
+                        ),
+                    ],
+                  ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
     );
   }
 }

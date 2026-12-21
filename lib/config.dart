@@ -62,6 +62,13 @@ class AppConfig {
   static const releasesPage = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest';
   static const playStoreUrl = 'https://play.google.com/store/apps/details?id=$packageName';
 
+  // Legal pages (served with the website from web/).
+  static const termsVersion = 1;
+  static const supportEmail = 'support@abstrusenetworks.com';
+  static const privacyUrl = 'https://abstrusegoose.github.io/Gotta-Go/privacy.html';
+  static const termsUrl = 'https://abstrusegoose.github.io/Gotta-Go/terms.html';
+  static const deleteAccountUrl = 'https://abstrusegoose.github.io/Gotta-Go/delete-account.html';
+
   static const photoBucket = 'bathroom-photos';
   static const packageName = 'com.abstrusenetworks.gotta_go';
 }

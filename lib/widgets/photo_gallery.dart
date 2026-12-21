@@ -32,6 +32,7 @@ Future<PhotoAction?> showPhotoGallery(
   required int initialIndex,
   required bool Function(Photo) canDelete,
   required bool isStaff,
+  bool Function(Photo)? isMine,
 }) {
   return Navigator.of(context).push<PhotoAction>(
     PageRouteBuilder(
@@ -42,6 +43,7 @@ Future<PhotoAction?> showPhotoGallery(
         initialIndex: initialIndex,
         canDelete: canDelete,
         isStaff: isStaff,
+        isMine: isMine ?? (_) => false,
       ),
       transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
     ),
@@ -49,11 +51,18 @@ Future<PhotoAction?> showPhotoGallery(
 }
 
 class _Gallery extends StatefulWidget {
-  const _Gallery({required this.photos, required this.initialIndex, required this.canDelete, required this.isStaff});
+  const _Gallery({
+    required this.photos,
+    required this.initialIndex,
+    required this.canDelete,
+    required this.isStaff,
+    required this.isMine,
+  });
   final List<Photo> photos;
   final int initialIndex;
   final bool Function(Photo) canDelete;
   final bool isStaff;
+  final bool Function(Photo) isMine;
 
   @override
   State<_Gallery> createState() => _GalleryState();
@@ -215,10 +224,17 @@ class _GalleryState extends State<_Gallery> {
                     OverflowBar(
                       alignment: MainAxisAlignment.end,
                       children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context, (action: 'report', photo: p)),
-                          child: const Text('Report', style: white),
-                        ),
+                        if (!widget.isMine(p)) ...[
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, (action: 'report', photo: p)),
+                            child: const Text('Report', style: white),
+                          ),
+                          if (p.uploader != null)
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, (action: 'block', photo: p)),
+                              child: Text('Block ${p.uploader!.username}', style: white),
+                            ),
+                        ],
                         if (widget.isStaff)
                           TextButton(
                             onPressed: () => Navigator.pop(context, (action: 'hide', photo: p)),

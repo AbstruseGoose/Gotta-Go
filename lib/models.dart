@@ -378,12 +378,16 @@ class Profile {
     this.balance = 0,
     this.avatar = ThroneConfig.basic,
     this.createdAt,
+    this.termsVersion = 0,
   });
 
   final String id;
   final String username;
   final UserRole role;
   final int contributionCount;
+
+  /// The Terms of Use version this player accepted (0 = none yet).
+  final int termsVersion;
 
   /// Lifetime Flush Points earned (rank). Spending doesn't lower it.
   final int points;
@@ -403,6 +407,7 @@ class Profile {
         contributionCount: _i(j['contribution_count']) ?? 0,
         points: _i(j['points_total']) ?? 0,
         balance: _i(j['points_balance']) ?? _i(j['points_total']) ?? 0,
+        termsVersion: _i(j['terms_version']) ?? 0,
         avatar: ThroneConfig.fromJson(j['avatar']),
         createdAt: _t(j['created_at']),
       );

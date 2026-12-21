@@ -69,8 +69,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
       if (!mounted) return;
       setState(() {
         _b = results[0] as Bathroom?;
-        _reviews = results[1] as List<Review>;
-        _photos = results[2] as List<Photo>;
+        _reviews = _unblocked(results[1] as List<Review>, (r) => r.userId);
+        _photos = _unblocked(results[2] as List<Photo>, (p) => p.userId);
         if (_b == null) _error = 'This bathroom isn\'t available.';
       });
       final votes = await Repository.myHelpfulVotes(_reviews.map((r) => r.id));
@@ -83,6 +83,38 @@ class _BathroomScreenState extends State<BathroomScreen> {
     }
   }
 
+  /// Hides posts from players you've blocked.
+  List<T> _unblocked<T>(List<T> items, String Function(T) author) {
+    final app = AppScope.read(context);
+    return items.where((i) => !app.isBlocked(author(i))).toList();
+  }
+
+  Future<void> _block(Player? who) async {
+    if (who == null) return;
+    if (!await _requireSignIn() || !mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Block ${who.username}?'),
+        content: const Text("You won't see their reviews, photos or notes anymore. "
+            "They aren't told. You can unblock them from your account page."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Block')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).block(who.id);
+      if (!mounted) return;
+      showSnack(context, '${who.username} is blocked.');
+      _load();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    }
+  }
+
   /// Visit tally and stall notes (load after the page so it shows fast).
   Future<void> _loadSocial() async {
     try {
@@ -90,7 +122,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
       if (!mounted) return;
       setState(() {
         _visits = r[0] as Visits;
-        _notes = r[1] as List<StallNote>;
+        _notes = _unblocked(r[1] as List<StallNote>, (n) => n.userId);
       });
     } catch (e) {
       debugPrint('social load failed: $e');
@@ -142,8 +174,14 @@ class _BathroomScreenState extends State<BathroomScreen> {
           if (!mine)
             ListTile(
               leading: const Icon(Icons.flag_outlined),
-              title: const Text('Report this'),
+              title: const Text('Report this note'),
               onTap: () => Navigator.pop(context, 'report'),
+            ),
+          if (!mine && n.author != null)
+            ListTile(
+              leading: const Icon(Icons.block),
+              title: Text('Block ${n.author!.username}'),
+              onTap: () => Navigator.pop(context, 'block'),
             ),
           if (staff)
             ListTile(
@@ -166,6 +204,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
         if (!await _requireSignIn() || !mounted) return;
         final sent = await showReportDialog(context, stallNoteId: n.id);
         if (sent && mounted) showSnack(context, 'Thanks — a moderator will take a look.');
+      case 'block':
+        await _block(n.author);
       case 'hide':
         await _socialAction(() => Repository.setStallNoteHidden(n.id, !n.isHidden), n.isHidden ? 'Unhidden' : 'Hidden');
       case 'delete':
@@ -676,12 +716,15 @@ class _BathroomScreenState extends State<BathroomScreen> {
       initialIndex: index,
       canDelete: (p) => p.userId == uid || isStaff,
       isStaff: isStaff,
+      isMine: (p) => p.userId == uid,
     );
     if (picked == null || !mounted) return;
     final p = picked.photo;
     switch (picked.action) {
       case 'report':
         _report(photoId: p.id);
+      case 'block':
+        _block(p.uploader);
       case 'hide':
         _modAction(() => Repository.setPhotoHidden(p.id, !p.isHidden), 'Updated photo');
       case 'delete':
@@ -785,7 +828,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
               const SizedBox(height: 12),
               StallWall(notes: _notes, myId: uid, onLongPress: _noteMenu),
               const SizedBox(height: 4),
-              Text('Long-press a note to report or delete it.', style: Theme.of(context).textTheme.bodySmall),
+              Text('Long-press a note to report it, block its writer, or delete it.', style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
         ),
@@ -800,7 +843,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
     try {
       await Repository.setHelpful(r.id, on);
       final fresh = await Repository.reviews(widget.id);
-      if (mounted) setState(() => _reviews = fresh);
+      if (mounted) setState(() => _reviews = _unblocked(fresh, (r) => r.userId));
     } catch (e) {
       if (!mounted) return;
       setState(() => on ? _helpful.remove(r.id) : _helpful.add(r.id));
@@ -864,6 +907,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
                 _modAction(() => Repository.deleteReview(r.id), 'Review deleted');
               case 'report':
                 _report(reviewId: r.id);
+              case 'block':
+                _block(r.author);
               case 'hide':
                 _modAction(() => Repository.setReviewHidden(r.id, !r.isHidden), 'Updated review');
             }
@@ -871,7 +916,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
           itemBuilder: (context) => [
             if (mine) const PopupMenuItem(value: 'edit', child: Text('Edit')),
             if (mine || isStaff) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-            if (!mine) const PopupMenuItem(value: 'report', child: Text('Report')),
+            if (!mine) const PopupMenuItem(value: 'report', child: Text('Report review')),
+            if (!mine && r.author != null) PopupMenuItem(value: 'block', child: Text('Block ${r.author!.username}')),
             if (isStaff)
               PopupMenuItem(value: 'hide', child: Text(r.isHidden ? 'Unhide' : 'Hide')),
           ],
