@@ -64,6 +64,11 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
   bathroom shows its visit tally: visits, people, last visit, and your own.
 - **Writing on the stall**: short comments (280 characters, 8 marker colours) on each
   bathroom. Long-press to report or delete; reports go to the moderation pool.
+- **Update notices** (Android): the app compares itself with the newest GitHub
+  release and shows "Update ready" with what's new and a button to the APK. It never
+  installs anything itself (Play Store rules). To force very old versions to update,
+  set `min_android_version` in Supabase → Table Editor → `app_config`. Play Store
+  builds: add `--dart-define=STORE=play` and the button opens the Play listing instead.
 - **Moderation pool**: new unverified bathrooms and reports go into one shared pool
   (Moderation → Pool). The first moderator or admin to tap TAKE IT claims an item and
   it leaves everyone else's list, live. Verify / hide / resolve / dismiss finishes it;
@@ -114,7 +119,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
    `supabase/migrations/20261221000000_accessory_prices.sql`, then
    `supabase/migrations/20261222000000_staff_perks.sql`, then
    `supabase/migrations/20261223000000_mod_queue.sql`, then
-   `supabase/migrations/20261224000000_social.sql`.
+   `supabase/migrations/20261224000000_social.sql`, then
+   `supabase/migrations/20261225000000_app_config.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.

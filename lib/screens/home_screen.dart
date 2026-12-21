@@ -12,6 +12,7 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/update_banner.dart';
 import '../theme.dart';
 import '../widgets/pixel.dart';
 import '../widgets/player.dart';
@@ -236,7 +237,11 @@ class _HomeScreenState extends State<HomeScreen> {
         icon: const Icon(Icons.add_location_alt_outlined),
         label: const Text('Add bathroom'),
       ),
-      body: wide
+      body: Column(
+        children: [
+          const UpdateBanner(),
+          Expanded(
+            child: wide
           ? Row(
               children: [
                 Container(
@@ -270,6 +275,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
     );
   }
 

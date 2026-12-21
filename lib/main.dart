@@ -6,6 +6,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'avatar/shop.dart';
 import 'config.dart';
+import 'util/updates.dart';
+import 'widgets/update_banner.dart';
 import 'screens/admin_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/bathroom_screen.dart';
@@ -29,6 +31,7 @@ Future<void> main() async {
   await themeController.load();
   await Sfx.load();
   unawaited(ShopCatalog.load()); // seasonal extras (no need to wait)
+  unawaited(Updates.check()); // newer version? (Android only)
   // A password-reset link signs the person in with a recovery session:
   // send them straight to "choose a new password".
   Supabase.instance.client.auth.onAuthStateChange.listen((event) {
@@ -90,7 +93,7 @@ class GottaGoApp extends StatelessWidget {
           themeMode: mode,
           routerConfig: _router,
           // flutter_map's built-in widgets still use the legacy Material library.
-          builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
+          builder: (context, child) => MaterialUiCompatibilityBridge(child: UpdateGate(child: child!)),
         ),
       ),
     );

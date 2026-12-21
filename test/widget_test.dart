@@ -6,6 +6,7 @@ import 'package:gotta_go/avatar/throne.dart';
 import 'package:gotta_go/avatar/throne_view.dart';
 import 'package:gotta_go/models.dart';
 import 'package:gotta_go/util/photo_meta.dart';
+import 'package:gotta_go/util/updates.dart';
 import 'package:gotta_go/util/format.dart';
 
 void main() {
@@ -138,5 +139,14 @@ void main() {
     expect(parseGpsCoordinate('[36, 7, 4521/100]', 'N')!, closeTo(36.129225, 0.0001));
     expect(parseGpsCoordinate('[84, 6, 0]', 'W')!, closeTo(-84.1, 0.0001));
     expect(parseGpsCoordinate('garbage', 'N'), isNull);
+  });
+
+  test('update check: version order and notes', () {
+    expect(compareVersions('0.1.10', '0.1.9'), 1);
+    expect(compareVersions('v0.1.9', '0.1.9'), 0);
+    expect(compareVersions('0.1.8', '0.2.0'), -1);
+    expect(compareVersions('1.0.0+12', '1.0'), 0);
+    final notes = tidyNotes('## What\'s Changed\n* Pool by @AbstruseGoose in https://github.com/x/pull/6\n\n**Full Changelog**: x');
+    expect(notes, '* Pool');
   });
 }
