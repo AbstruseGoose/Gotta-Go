@@ -1,5 +1,17 @@
 # GottaGo
 
+<p align="center">
+  <a href="https://abstrusegoose.github.io/Gotta-Go/"><b>🌐 Open the web app</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/AbstruseGoose/Gotta-Go/releases/latest/download/GottaGo.apk"><b>📱 Download the Android APK</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/AbstruseGoose/Gotta-Go/releases">All releases</a>
+</p>
+
+> **Installing the APK:** open the downloaded file on your phone and allow
+> "Install unknown apps" for your browser when Android asks. New versions install
+> over the old one.
+
 Community-powered bathroom finder. Find a clean bathroom fast, see how it rates on
 cleanliness, smell, safety, supplies, accessibility and crowding, and add the ones
 you find.

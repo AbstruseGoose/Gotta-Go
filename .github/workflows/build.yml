@@ -147,6 +147,9 @@ jobs:
           fi
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/GottaGo-v$VERSION.apk"
+          # Same file under a fixed name, so .../releases/latest/download/GottaGo.apk
+          # always gets the newest one.
+          cp build/app/outputs/flutter-apk/app-release.apk dist/GottaGo.apk
           ls -la dist
 
       - uses: actions/upload-artifact@v4
@@ -164,7 +167,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
-          prerelease: true
+          # Not a pre-release: GitHub's "latest" links skip pre-releases.
+          prerelease: false
+          make_latest: true
           generate_release_notes: true
 
   # Publishes the web app to GitHub Pages from main.

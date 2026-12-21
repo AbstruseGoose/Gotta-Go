@@ -49,7 +49,7 @@ class AppConfig {
     defaultValue: 'https://abstrusegoose.github.io/Gotta-Go/',
   );
 
-  static const apkUrl = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest';
+  static const apkUrl = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest/download/GottaGo.apk';
 
   static const photoBucket = 'bathroom-photos';
   static const packageName = 'com.abstrusenetworks.gotta_go';
