@@ -49,7 +49,18 @@ class AppConfig {
     defaultValue: 'https://abstrusegoose.github.io/Gotta-Go/',
   );
 
-  static const apkUrl = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest';
+  static const apkUrl = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest/download/GottaGo.apk';
+
+  /// Where this build is distributed: 'apk' (sideloaded, the default) or
+  /// 'play' (Google Play). Play builds: --dart-define=STORE=play. They never
+  /// point people at the APK; updates go through the Play Store.
+  static const store = String.fromEnvironment('STORE', defaultValue: 'apk');
+  static bool get playStore => store == 'play';
+
+  /// Newest release (tag + notes), read to tell people an update exists.
+  static const latestReleaseApi = 'https://api.github.com/repos/AbstruseGoose/Gotta-Go/releases/latest';
+  static const releasesPage = 'https://github.com/AbstruseGoose/Gotta-Go/releases/latest';
+  static const playStoreUrl = 'https://play.google.com/store/apps/details?id=$packageName';
 
   static const photoBucket = 'bathroom-photos';
   static const packageName = 'com.abstrusenetworks.gotta_go';

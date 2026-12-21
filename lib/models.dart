@@ -257,6 +257,9 @@ class Photo {
     this.caption,
     this.isHidden = false,
     this.uploader,
+    this.takenAt,
+    this.createdAt,
+    this.camera,
   });
 
   final String id;
@@ -267,6 +270,68 @@ class Photo {
   final Player? uploader;
   final String? caption;
   final bool isHidden;
+
+  /// When the picture was taken (from the photo itself), if it said.
+  final DateTime? takenAt;
+
+  /// When it was uploaded.
+  final DateTime? createdAt;
+  final String? camera;
+
+  /// The date to show: taken, else uploaded.
+  DateTime? get date => takenAt ?? createdAt;
+}
+
+/// The visit tally on a bathroom page.
+class Visits {
+  const Visits({this.visits = 0, this.visitors = 0, this.mine = 0, this.myLast, this.lastVisit});
+  final int visits;
+  final int visitors;
+  final int mine;
+  final DateTime? myLast;
+  final DateTime? lastVisit;
+
+  factory Visits.fromJson(Map<String, dynamic> j) => Visits(
+        visits: _i(j['visits']) ?? 0,
+        visitors: _i(j['visitors']) ?? 0,
+        mine: _i(j['mine']) ?? 0,
+        myLast: _t(j['my_last']),
+        lastVisit: _t(j['last_visit']),
+      );
+}
+
+/// A comment written on the stall wall.
+class StallNote {
+  const StallNote({
+    required this.id,
+    required this.bathroomId,
+    required this.userId,
+    required this.body,
+    this.ink = 0,
+    this.isHidden = false,
+    this.author,
+    this.createdAt,
+  });
+
+  final String id;
+  final String bathroomId;
+  final String userId;
+  final String body;
+  final int ink;
+  final bool isHidden;
+  final Player? author;
+  final DateTime? createdAt;
+
+  factory StallNote.fromJson(Map<String, dynamic> j) => StallNote(
+        id: j['id'] as String,
+        bathroomId: j['bathroom_id'] as String,
+        userId: j['user_id'] as String,
+        body: j['body'] as String,
+        ink: _i(j['ink']) ?? 0,
+        isHidden: (j['is_hidden'] as bool?) ?? false,
+        author: Player.fromEmbed(j['profiles']),
+        createdAt: _t(j['created_at']),
+      );
 }
 
 /// The public face of a player: shown on every review, photo and listing.
@@ -410,10 +475,14 @@ class Report {
     this.reviewId,
     this.reviewText,
     this.photoId,
+    this.stallNoteId,
+    this.stallNoteText,
     this.status = 'open',
     this.createdAt,
   });
 
+  final String? stallNoteId;
+  final String? stallNoteText;
   final String id;
   final ReportReason reason;
   final String? details;
@@ -434,7 +503,83 @@ class Report {
         reviewId: j['review_id'] as String?,
         reviewText: (j['reviews'] as Map<String, dynamic>?)?['comment'] as String?,
         photoId: j['photo_id'] as String?,
+        stallNoteId: j['stall_note_id'] as String?,
+        stallNoteText: (j['stall_notes'] as Map<String, dynamic>?)?['body'] as String?,
         status: (j['status'] as String?) ?? 'open',
         createdAt: _t(j['created_at']),
       );
+}
+
+/// One item in the moderators' shared pool: a new bathroom to verify, or a
+/// report. Whoever picks it up first claims it; it leaves everyone else's list.
+class QueueItem {
+  QueueItem({
+    required this.id,
+    required this.kind,
+    required this.status,
+    this.bathroomId,
+    this.bathroomName,
+    this.bathroomAddress,
+    this.handPlaced = false,
+    this.addedBy,
+    this.report,
+    this.reporterName,
+    this.claimedBy,
+    this.claimedByName,
+    this.claimedAt,
+    this.createdAt,
+  });
+
+  final int id;
+
+  /// 'new_bathroom' or 'report'.
+  final String kind;
+
+  /// 'open', 'claimed' or 'done'.
+  final String status;
+  final String? bathroomId;
+  final String? bathroomName;
+  final String? bathroomAddress;
+  final bool handPlaced;
+  final Player? addedBy;
+  final Report? report;
+  final String? reporterName;
+  final String? claimedBy;
+  final String? claimedByName;
+  final DateTime? claimedAt;
+  final DateTime? createdAt;
+
+  bool get isReport => kind == 'report';
+
+  /// Claims lapse after 30 minutes (claim_timeout in SQL).
+  bool get claimLive =>
+      status == 'claimed' &&
+      claimedAt != null &&
+      DateTime.now().difference(claimedAt!) < const Duration(minutes: 30);
+
+  bool claimedByMe(String? me) => claimLive && claimedBy == me;
+
+  /// Up for grabs: open, or a claim that lapsed.
+  bool get available => status == 'open' || (status == 'claimed' && !claimLive);
+
+  factory QueueItem.fromJson(Map<String, dynamic> j) {
+    final b = j['bathroom'] as Map<String, dynamic>?;
+    final r = j['report'] as Map<String, dynamic>?;
+    return QueueItem(
+      id: (j['id'] as num).toInt(),
+      kind: j['kind'] as String,
+      status: j['status'] as String,
+      bathroomId: j['bathroom_id'] as String?,
+      bathroomName: b?['name'] as String?,
+      bathroomAddress: b?['address'] as String?,
+      handPlaced: b?['location_source'] == 'manual',
+      addedBy: Player.fromEmbed(b?['adder']),
+      report: r == null ? null : Report.fromJson(r),
+      reporterName: (r?['reporter'] as Map<String, dynamic>?)?['username'] as String?,
+      claimedBy: j['claimed_by'] as String?,
+      claimedByName: (j['claimer'] as Map<String, dynamic>?)?['username'] as String?,
+      claimedAt: _t(j['claimed_at']),
+      createdAt: _t(j['created_at']),
+    );
+  }
 }

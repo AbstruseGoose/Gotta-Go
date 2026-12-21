@@ -12,6 +12,7 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
+import '../widgets/update_banner.dart';
 import '../theme.dart';
 import '../widgets/pixel.dart';
 import '../widgets/player.dart';
@@ -196,7 +197,11 @@ class _HomeScreenState extends State<HomeScreen> {
           if (app.role.isStaff)
             IconButton(
               tooltip: 'Moderation',
-              icon: const Icon(Icons.shield_outlined),
+              icon: Badge(
+                isLabelVisible: app.poolWaiting > 0,
+                label: Text('${app.poolWaiting}'),
+                child: const Icon(Icons.shield_outlined),
+              ),
               onPressed: () => context.push('/admin'),
             ),
           IconButton(
@@ -232,7 +237,11 @@ class _HomeScreenState extends State<HomeScreen> {
         icon: const Icon(Icons.add_location_alt_outlined),
         label: const Text('Add bathroom'),
       ),
-      body: wide
+      body: Column(
+        children: [
+          const UpdateBanner(),
+          Expanded(
+            child: wide
           ? Row(
               children: [
                 Container(
@@ -266,6 +275,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
     );
   }
 

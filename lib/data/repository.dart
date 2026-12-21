@@ -6,6 +6,7 @@ import '../avatar/shop.dart';
 import '../avatar/throne.dart';
 import '../config.dart';
 import '../models.dart';
+import '../util/photo_meta.dart';
 
 SupabaseClient get db => Supabase.instance.client;
 
@@ -144,6 +145,9 @@ class Repository {
         caption: j['caption'] as String?,
         isHidden: (j['is_hidden'] as bool?) ?? false,
         uploader: Player.fromEmbed(j['profiles']),
+        takenAt: DateTime.tryParse((j['taken_at'] as String?) ?? ''),
+        createdAt: DateTime.tryParse((j['created_at'] as String?) ?? ''),
+        camera: j['camera'] as String?,
       );
     }).toList();
   }
@@ -153,6 +157,7 @@ class Repository {
     required Uint8List bytes,
     required String extension,
     String? caption,
+    PhotoMeta? meta,
   }) async {
     final uid = db.auth.currentUser!.id;
     final ext = extension.toLowerCase().replaceAll('.', '');
@@ -167,6 +172,7 @@ class Repository {
       'bathroom_id': bathroomId,
       'storage_path': path,
       'caption': caption,
+      ...?meta?.toRow(),
     });
   }
 
@@ -214,8 +220,10 @@ class Repository {
     String? bathroomId,
     String? reviewId,
     String? photoId,
+    String? stallNoteId,
   }) async {
     await db.from('reports').insert({
+      'stall_note_id': stallNoteId,
       'reason': reason.name,
       'details': (details == null || details.trim().isEmpty) ? null : details.trim(),
       'bathroom_id': bathroomId,
@@ -223,6 +231,83 @@ class Repository {
       'photo_id': photoId,
     });
   }
+
+  // ------------------------------------------------------------- check-ins
+
+  static Future<Visits> visits(String bathroomId) async {
+    final rows = await db.rpc('bathroom_visits', params: {'p_bathroom': bathroomId});
+    final list = rows as List;
+    return list.isEmpty ? const Visits() : Visits.fromJson(list.first as Map<String, dynamic>);
+  }
+
+  static Future<void> checkIn(String bathroomId, {double? lat, double? lng}) =>
+      db.rpc('check_in', params: {'p_bathroom': bathroomId, 'p_lat': lat, 'p_lng': lng});
+
+  // -------------------------------------------------- writing on the stall
+
+  static Future<List<StallNote>> stallNotes(String bathroomId) async {
+    final rows = await db
+        .from('stall_notes')
+        .select('*, profiles!user_id($playerColumns)')
+        .eq('bathroom_id', bathroomId)
+        .order('created_at', ascending: false)
+        .limit(100);
+    return rows.map(StallNote.fromJson).toList();
+  }
+
+  static Future<void> writeOnStall(String bathroomId, String body, int ink) async {
+    await db.from('stall_notes').insert({'bathroom_id': bathroomId, 'body': body.trim(), 'ink': ink});
+  }
+
+  static Future<void> deleteStallNote(String id) async {
+    await db.from('stall_notes').delete().eq('id', id);
+  }
+
+  static Future<void> setStallNoteHidden(String id, bool hidden) async {
+    await db.from('stall_notes').update({'is_hidden': hidden}).eq('id', id);
+  }
+
+  // ---------------------------------------------------------- moderation pool
+
+  static const _queueColumns = '*, '
+      'bathroom:bathrooms(name, address, location_source, adder:profiles!created_by($playerColumns)), '
+      'report:reports(*, bathrooms(name), reviews(comment), stall_notes(body), reporter:profiles!reporter_id(username)), '
+      'claimer:profiles!claimed_by(username)';
+
+  /// Everything not finished yet (open, and claimed by anyone).
+  static Future<List<QueueItem>> modQueue() async {
+    final rows = await db
+        .from('mod_queue')
+        .select(_queueColumns)
+        .neq('status', 'done')
+        .order('created_at', ascending: true)
+        .limit(300);
+    return rows.map(QueueItem.fromJson).toList();
+  }
+
+  /// Take an item. Throws "<name> already has this one" if someone beat you.
+  static Future<void> claimQueueItem(int id) => db.rpc('claim_queue_item', params: {'p_id': id});
+
+  static Future<void> releaseQueueItem(int id) => db.rpc('release_queue_item', params: {'p_id': id});
+
+  /// 'verify' / 'hide' for new bathrooms; 'resolve' / 'dismiss' / 'hide' for reports.
+  static Future<void> finishQueueItem(int id, String action) =>
+      db.rpc('finish_queue_item', params: {'p_id': id, 'p_action': action});
+
+  /// Calls [onChange] whenever anyone claims, releases or finishes an item.
+  static int _channels = 0;
+
+  static RealtimeChannel watchModQueue(void Function() onChange) => db
+      .channel('mod_queue_${_channels++}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'mod_queue',
+        callback: (_) => onChange(),
+      )
+      .subscribe();
+
+  static Future<void> unwatch(RealtimeChannel channel) => db.removeChannel(channel);
 
   static Future<List<Report>> openReports() async {
     final rows = await db

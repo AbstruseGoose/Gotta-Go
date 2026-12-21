@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +7,8 @@ import '../data/repository.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../util/updates.dart';
+import '../widgets/update_banner.dart';
 import '../util/format.dart';
 import '../widgets/common.dart';
 import '../widgets/player.dart';
@@ -186,6 +189,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ListTile(
                 leading: const Icon(Icons.shield_outlined),
                 title: const Text('Moderation'),
+                subtitle: app.poolWaiting > 0 ? Text('${app.poolWaiting} waiting in the pool') : null,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/admin'),
               ),
@@ -297,6 +301,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Fonts: Press Start 2P and Pixelify Sans (SIL Open Font License).',
               ),
             ),
+            if (!kIsWeb)
+              ListTile(
+                leading: const Icon(Icons.system_update_outlined),
+                title: const Text('Check for updates'),
+                subtitle: Text(Updates.currentVersion == null ? 'GottaGo' : 'You have v${Updates.currentVersion}'),
+                onTap: () async {
+                  final info = await Updates.check(manual: true);
+                  if (!context.mounted) return;
+                  if (info == null) {
+                    showSnack(context, "You're on the newest version.");
+                  } else {
+                    showUpdateDialog(context, info);
+                  }
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.logout),
               title: const Text('Sign out'),

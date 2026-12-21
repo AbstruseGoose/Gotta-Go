@@ -1,5 +1,17 @@
 # GottaGo
 
+<p align="center">
+  <a href="https://abstrusegoose.github.io/Gotta-Go/"><b>🌐 Open the web app</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/AbstruseGoose/Gotta-Go/releases/latest/download/GottaGo.apk"><b>📱 Download the Android APK</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/AbstruseGoose/Gotta-Go/releases">All releases</a>
+</p>
+
+> **Installing the APK:** open the downloaded file on your phone and allow
+> "Install unknown apps" for your browser when Android asks. New versions install
+> over the old one.
+
 Community-powered bathroom finder. Find a clean bathroom fast, see how it rates on
 cleanliness, smell, safety, supplies, accessibility and crowding, and add the ones
 you find.
@@ -45,6 +57,23 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
 - **Decor**: toilet paper (spare rolls free, holder 15), bath mat (contour 15, round 15,
   shag 30) and plunger (classic 10, bellows 20), each in any colour, or switched off.
   Accounts from before the split keep their holder, contour mat and plunger.
+- **Photos**: add up to 10 at once; each keeps the date it was taken and the camera
+  (read from the photo), shown on the photo. Tap one for a full-screen gallery: swipe
+  left/right, pinch to zoom.
+- **Check-ins**: "I'm here" on a bathroom page (on site, once every 4 hours). Every
+  bathroom shows its visit tally: visits, people, last visit, and your own.
+- **Writing on the stall**: short comments (280 characters, 8 marker colours) on each
+  bathroom. Long-press to report or delete; reports go to the moderation pool.
+- **Update notices** (Android): the app compares itself with the newest GitHub
+  release and shows "Update ready" with what's new and a button to the APK. It never
+  installs anything itself (Play Store rules). To force very old versions to update,
+  set `min_android_version` in Supabase → Table Editor → `app_config`. Play Store
+  builds: add `--dart-define=STORE=play` and the button opens the Play listing instead.
+- **Moderation pool**: new unverified bathrooms and reports go into one shared pool
+  (Moderation → Pool). The first moderator or admin to tap TAKE IT claims an item and
+  it leaves everyone else's list, live. Verify / hide / resolve / dismiss finishes it;
+  LET GO (or 30 idle minutes) puts it back. Bathrooms added by staff are verified
+  automatically. The shield icon shows how many are waiting.
 - **Staff perks**: admins own every shop item. Moderators and admins earn points for
   hand-placed pins and off-site ratings (the 15-a-day cap still applies).
 - **Seasonal drops**: limited-time extras with a sale window (Throne Builder →
@@ -88,7 +117,10 @@ In the Supabase dashboard for the project, open **SQL Editor**:
    `supabase/migrations/20261218000000_players.sql`, then
    `supabase/migrations/20261220000000_wallet_shop.sql`, then
    `supabase/migrations/20261221000000_accessory_prices.sql`, then
-   `supabase/migrations/20261222000000_staff_perks.sql`.
+   `supabase/migrations/20261222000000_staff_perks.sql`, then
+   `supabase/migrations/20261223000000_mod_queue.sql`, then
+   `supabase/migrations/20261224000000_social.sql`, then
+   `supabase/migrations/20261225000000_app_config.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.

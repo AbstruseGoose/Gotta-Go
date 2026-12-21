@@ -65,6 +65,49 @@ class AppState extends ChangeNotifier {
       debugPrint('refreshUser failed: $e');
     }
     notifyListeners();
+    _watchPool();
+  }
+
+  // ------------------------------------------------- moderation pool badge
+
+  /// Items waiting in the moderators' pool (staff only), kept live.
+  int poolWaiting = 0;
+  RealtimeChannel? _poolChannel;
+  Timer? _poolDebounce;
+
+  Future<void> refreshPool() async {
+    if (!role.isStaff) return;
+    try {
+      final items = await Repository.modQueue();
+      poolWaiting = items.where((i) => i.available).length;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('pool count failed: $e');
+    }
+  }
+
+  void _watchPool() {
+    if (!role.isStaff) {
+      _unwatchPool();
+      poolWaiting = 0;
+      return;
+    }
+    refreshPool();
+    if (_poolChannel != null) return;
+    try {
+      _poolChannel = Repository.watchModQueue(() {
+        _poolDebounce?.cancel();
+        _poolDebounce = Timer(const Duration(milliseconds: 600), refreshPool);
+      });
+    } catch (e) {
+      debugPrint('pool watch failed: $e');
+    }
+  }
+
+  void _unwatchPool() {
+    final c = _poolChannel;
+    _poolChannel = null;
+    if (c != null) Repository.unwatch(c);
   }
 
   Player? get me => profile?.asPlayer;
@@ -138,6 +181,8 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _poolDebounce?.cancel();
+    _unwatchPool();
     _authSub?.cancel();
     super.dispose();
   }
