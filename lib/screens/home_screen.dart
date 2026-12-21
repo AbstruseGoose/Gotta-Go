@@ -196,7 +196,11 @@ class _HomeScreenState extends State<HomeScreen> {
           if (app.role.isStaff)
             IconButton(
               tooltip: 'Moderation',
-              icon: const Icon(Icons.shield_outlined),
+              icon: Badge(
+                isLabelVisible: app.poolWaiting > 0,
+                label: Text('${app.poolWaiting}'),
+                child: const Icon(Icons.shield_outlined),
+              ),
               onPressed: () => context.push('/admin'),
             ),
           IconButton(

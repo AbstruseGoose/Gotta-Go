@@ -186,6 +186,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ListTile(
                 leading: const Icon(Icons.shield_outlined),
                 title: const Text('Moderation'),
+                subtitle: app.poolWaiting > 0 ? Text('${app.poolWaiting} waiting in the pool') : null,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/admin'),
               ),

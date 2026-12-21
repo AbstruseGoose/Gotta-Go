@@ -224,6 +224,48 @@ class Repository {
     });
   }
 
+  // ---------------------------------------------------------- moderation pool
+
+  static const _queueColumns = '*, '
+      'bathroom:bathrooms(name, address, location_source, adder:profiles!created_by($playerColumns)), '
+      'report:reports(*, bathrooms(name), reviews(comment), reporter:profiles!reporter_id(username)), '
+      'claimer:profiles!claimed_by(username)';
+
+  /// Everything not finished yet (open, and claimed by anyone).
+  static Future<List<QueueItem>> modQueue() async {
+    final rows = await db
+        .from('mod_queue')
+        .select(_queueColumns)
+        .neq('status', 'done')
+        .order('created_at', ascending: true)
+        .limit(300);
+    return rows.map(QueueItem.fromJson).toList();
+  }
+
+  /// Take an item. Throws "<name> already has this one" if someone beat you.
+  static Future<void> claimQueueItem(int id) => db.rpc('claim_queue_item', params: {'p_id': id});
+
+  static Future<void> releaseQueueItem(int id) => db.rpc('release_queue_item', params: {'p_id': id});
+
+  /// 'verify' / 'hide' for new bathrooms; 'resolve' / 'dismiss' / 'hide' for reports.
+  static Future<void> finishQueueItem(int id, String action) =>
+      db.rpc('finish_queue_item', params: {'p_id': id, 'p_action': action});
+
+  /// Calls [onChange] whenever anyone claims, releases or finishes an item.
+  static int _channels = 0;
+
+  static RealtimeChannel watchModQueue(void Function() onChange) => db
+      .channel('mod_queue_${_channels++}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'mod_queue',
+        callback: (_) => onChange(),
+      )
+      .subscribe();
+
+  static Future<void> unwatch(RealtimeChannel channel) => db.removeChannel(channel);
+
   static Future<List<Report>> openReports() async {
     final rows = await db
         .from('reports')
