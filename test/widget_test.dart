@@ -5,6 +5,7 @@ import 'package:gotta_go/avatar/shop.dart';
 import 'package:gotta_go/avatar/throne.dart';
 import 'package:gotta_go/avatar/throne_view.dart';
 import 'package:gotta_go/models.dart';
+import 'package:gotta_go/util/photo_meta.dart';
 import 'package:gotta_go/util/format.dart';
 
 void main() {
@@ -125,5 +126,17 @@ void main() {
     for (final n in ThroneArt.names) {
       expect(File('assets/throne/$n.png').existsSync(), isTrue, reason: n);
     }
+  });
+
+  test('photo details from EXIF text', () {
+    final local = parseExifDate('2026:12:20 14:03:11')!;
+    expect([local.year, local.month, local.day, local.hour, local.minute], [2026, 12, 20, 14, 3]);
+    final zoned = parseExifDate('2026:12:20 14:03:11', offset: '-05:00')!;
+    expect(zoned.toUtc().hour, 19);
+    expect(parseExifDate('0000:00:00 00:00:00'), isNull);
+    expect(parseExifDate(null), isNull);
+    expect(parseGpsCoordinate('[36, 7, 4521/100]', 'N')!, closeTo(36.12589, 0.0001));
+    expect(parseGpsCoordinate('[84, 6, 0]', 'W')!, closeTo(-84.1, 0.0001));
+    expect(parseGpsCoordinate('garbage', 'N'), isNull);
   });
 }

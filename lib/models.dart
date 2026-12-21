@@ -257,6 +257,9 @@ class Photo {
     this.caption,
     this.isHidden = false,
     this.uploader,
+    this.takenAt,
+    this.createdAt,
+    this.camera,
   });
 
   final String id;
@@ -267,6 +270,68 @@ class Photo {
   final Player? uploader;
   final String? caption;
   final bool isHidden;
+
+  /// When the picture was taken (from the photo itself), if it said.
+  final DateTime? takenAt;
+
+  /// When it was uploaded.
+  final DateTime? createdAt;
+  final String? camera;
+
+  /// The date to show: taken, else uploaded.
+  DateTime? get date => takenAt ?? createdAt;
+}
+
+/// The visit tally on a bathroom page.
+class Visits {
+  const Visits({this.visits = 0, this.visitors = 0, this.mine = 0, this.myLast, this.lastVisit});
+  final int visits;
+  final int visitors;
+  final int mine;
+  final DateTime? myLast;
+  final DateTime? lastVisit;
+
+  factory Visits.fromJson(Map<String, dynamic> j) => Visits(
+        visits: _i(j['visits']) ?? 0,
+        visitors: _i(j['visitors']) ?? 0,
+        mine: _i(j['mine']) ?? 0,
+        myLast: _t(j['my_last']),
+        lastVisit: _t(j['last_visit']),
+      );
+}
+
+/// A comment written on the stall wall.
+class StallNote {
+  const StallNote({
+    required this.id,
+    required this.bathroomId,
+    required this.userId,
+    required this.body,
+    this.ink = 0,
+    this.isHidden = false,
+    this.author,
+    this.createdAt,
+  });
+
+  final String id;
+  final String bathroomId;
+  final String userId;
+  final String body;
+  final int ink;
+  final bool isHidden;
+  final Player? author;
+  final DateTime? createdAt;
+
+  factory StallNote.fromJson(Map<String, dynamic> j) => StallNote(
+        id: j['id'] as String,
+        bathroomId: j['bathroom_id'] as String,
+        userId: j['user_id'] as String,
+        body: j['body'] as String,
+        ink: _i(j['ink']) ?? 0,
+        isHidden: (j['is_hidden'] as bool?) ?? false,
+        author: Player.fromEmbed(j['profiles']),
+        createdAt: _t(j['created_at']),
+      );
 }
 
 /// The public face of a player: shown on every review, photo and listing.
@@ -410,10 +475,14 @@ class Report {
     this.reviewId,
     this.reviewText,
     this.photoId,
+    this.stallNoteId,
+    this.stallNoteText,
     this.status = 'open',
     this.createdAt,
   });
 
+  final String? stallNoteId;
+  final String? stallNoteText;
   final String id;
   final ReportReason reason;
   final String? details;
@@ -434,6 +503,8 @@ class Report {
         reviewId: j['review_id'] as String?,
         reviewText: (j['reviews'] as Map<String, dynamic>?)?['comment'] as String?,
         photoId: j['photo_id'] as String?,
+        stallNoteId: j['stall_note_id'] as String?,
+        stallNoteText: (j['stall_notes'] as Map<String, dynamic>?)?['body'] as String?,
         status: (j['status'] as String?) ?? 'open',
         createdAt: _t(j['created_at']),
       );

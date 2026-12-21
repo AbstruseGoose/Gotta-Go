@@ -57,6 +57,13 @@ One Flutter codebase builds the **Android app** and the **website**. Data lives 
 - **Decor**: toilet paper (spare rolls free, holder 15), bath mat (contour 15, round 15,
   shag 30) and plunger (classic 10, bellows 20), each in any colour, or switched off.
   Accounts from before the split keep their holder, contour mat and plunger.
+- **Photos**: add up to 10 at once; each keeps the date it was taken and the camera
+  (read from the photo), shown on the photo. Tap one for a full-screen gallery: swipe
+  left/right, pinch to zoom.
+- **Check-ins**: "I'm here" on a bathroom page (on site, once every 4 hours). Every
+  bathroom shows its visit tally: visits, people, last visit, and your own.
+- **Writing on the stall**: short comments (280 characters, 8 marker colours) on each
+  bathroom. Long-press to report or delete; reports go to the moderation pool.
 - **Moderation pool**: new unverified bathrooms and reports go into one shared pool
   (Moderation → Pool). The first moderator or admin to tap TAKE IT claims an item and
   it leaves everyone else's list, live. Verify / hide / resolve / dismiss finishes it;
@@ -106,7 +113,8 @@ In the Supabase dashboard for the project, open **SQL Editor**:
    `supabase/migrations/20261220000000_wallet_shop.sql`, then
    `supabase/migrations/20261221000000_accessory_prices.sql`, then
    `supabase/migrations/20261222000000_staff_perks.sql`, then
-   `supabase/migrations/20261223000000_mod_queue.sql`.
+   `supabase/migrations/20261223000000_mod_queue.sql`, then
+   `supabase/migrations/20261224000000_social.sql`.
 3. **Authentication → Providers → Email**: on. Leave "Confirm email" on.
 4. **Authentication → URL Configuration → Site URL**: your web address (e.g.
    `https://abstrusegoose.github.io/Gotta-Go/`). Confirmation emails link there.

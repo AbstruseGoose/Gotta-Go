@@ -183,7 +183,9 @@ class _ReportsTabState extends State<_ReportsTab> {
     final r = i.report;
     final title = i.isReport ? 'Report · ${r?.reason.label ?? ''}' : 'New bathroom';
     final what = i.isReport
-        ? (r?.photoId != null
+        ? (r?.stallNoteId != null
+            ? 'Stall note: “${r?.stallNoteText ?? '(removed)'}”'
+            : r?.photoId != null
             ? 'Photo at ${i.bathroomName ?? 'a bathroom'}'
             : r?.reviewId != null
                 ? 'Review: “${r?.reviewText ?? '(no text)'}”'
@@ -222,7 +224,12 @@ class _ReportsTabState extends State<_ReportsTab> {
             onPressed: busy ? null : () => _finish(i, 'dismiss', 'Dismissed.'),
             child: const Text('DISMISS'),
           ),
-          if (i.bathroomId != null)
+          if (r?.stallNoteId != null)
+            OutlinedButton(
+              onPressed: busy ? null : () => _finish(i, 'hide_note', 'Note hidden, report resolved.'),
+              child: const Text('HIDE NOTE'),
+            )
+          else if (i.bathroomId != null)
             OutlinedButton(
               onPressed: busy ? null : () => _finish(i, 'hide', 'Bathroom hidden, report resolved.'),
               child: const Text('HIDE BATHROOM'),

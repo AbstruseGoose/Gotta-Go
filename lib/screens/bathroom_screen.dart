@@ -7,9 +7,13 @@ import '../config.dart';
 import '../data/repository.dart';
 import '../models.dart';
 import '../state/app_state.dart';
+import '../theme.dart';
 import '../util/format.dart';
+import '../util/photo_meta.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_gallery.dart';
 import '../widgets/player.dart';
+import '../widgets/stall_wall.dart';
 
 class BathroomScreen extends StatefulWidget {
   const BathroomScreen({super.key, required this.id});
@@ -32,6 +36,18 @@ class _BathroomScreenState extends State<BathroomScreen> {
   /// Most photos picked from the gallery at once.
   static const _maxPhotos = 10;
   Set<String> _helpful = {};
+  Visits _visits = const Visits();
+  List<StallNote> _notes = [];
+  bool _checkingIn = false;
+  bool _writing = false;
+  int _ink = 0;
+  final _noteText = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteText.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -59,10 +75,111 @@ class _BathroomScreenState extends State<BathroomScreen> {
       });
       final votes = await Repository.myHelpfulVotes(_reviews.map((r) => r.id));
       if (mounted) setState(() => _helpful = votes);
+      _loadSocial();
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Visit tally and stall notes (load after the page so it shows fast).
+  Future<void> _loadSocial() async {
+    try {
+      final r = await Future.wait([Repository.visits(widget.id), Repository.stallNotes(widget.id)]);
+      if (!mounted) return;
+      setState(() {
+        _visits = r[0] as Visits;
+        _notes = r[1] as List<StallNote>;
+      });
+    } catch (e) {
+      debugPrint('social load failed: $e');
+    }
+  }
+
+  Future<void> _checkIn() async {
+    if (!await _requireSignIn() || !mounted) return;
+    final app = AppScope.read(context);
+    setState(() => _checkingIn = true);
+    try {
+      final here = app.role.isStaff ? app.location : await app.locate(highAccuracy: true);
+      await Repository.checkIn(widget.id, lat: here?.latitude, lng: here?.longitude);
+      if (!mounted) return;
+      showSnack(context, "Checked in. Thanks for visiting!");
+      _loadSocial();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _checkingIn = false);
+    }
+  }
+
+  Future<void> _write() async {
+    final text = _noteText.text.trim();
+    if (text.isEmpty) return;
+    if (!await _requireSignIn() || !mounted) return;
+    setState(() => _writing = true);
+    try {
+      await Repository.writeOnStall(widget.id, text, _ink);
+      _noteText.clear();
+      if (mounted) FocusScope.of(context).unfocus();
+      await _loadSocial();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+  }
+
+  Future<void> _noteMenu(StallNote n) async {
+    final app = AppScope.read(context);
+    final mine = n.userId == app.user?.id;
+    final staff = app.role.isStaff;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (!mine)
+            ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Report this'),
+              onTap: () => Navigator.pop(context, 'report'),
+            ),
+          if (staff)
+            ListTile(
+              leading: Icon(n.isHidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+              title: Text(n.isHidden ? 'Unhide' : 'Hide'),
+              onTap: () => Navigator.pop(context, 'hide'),
+            ),
+          if (mine || staff)
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Scrub it off (delete)'),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'report':
+        if (!await _requireSignIn() || !mounted) return;
+        final sent = await showReportDialog(context, stallNoteId: n.id);
+        if (sent && mounted) showSnack(context, 'Thanks — a moderator will take a look.');
+      case 'hide':
+        await _socialAction(() => Repository.setStallNoteHidden(n.id, !n.isHidden), n.isHidden ? 'Unhidden' : 'Hidden');
+      case 'delete':
+        await _socialAction(() => Repository.deleteStallNote(n.id), 'Scrubbed off');
+    }
+  }
+
+  Future<void> _socialAction(Future<void> Function() action, String done) async {
+    try {
+      await action();
+      if (mounted) showSnack(context, done);
+      await _loadSocial();
+    } catch (e) {
+      if (mounted) showSnack(context, friendlyError(e));
     }
   }
 
@@ -135,7 +252,8 @@ class _BathroomScreenState extends State<BathroomScreen> {
         final bytes = await file.readAsBytes();
         final name = file.name;
         final ext = name.contains('.') ? name.split('.').last : 'jpg';
-        await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext);
+        final meta = await readPhotoMeta(bytes);
+        await Repository.uploadPhoto(bathroomId: widget.id, bytes: bytes, extension: ext, meta: meta);
         added++;
       } catch (e) {
         error ??= e;
@@ -354,6 +472,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
                 ],
               ),
             ),
+            _visitsPanel(),
             const SizedBox(height: 8),
             _infoTile(Icons.key_outlined, 'Access', [
               b.access.label,
@@ -420,6 +539,7 @@ class _BathroomScreenState extends State<BathroomScreen> {
                 style: theme.textTheme.bodySmall,
               ),
             ),
+            _stallSection(),
             _section('Reviews (${_reviews.where((r) => !r.isHidden).length})'),
             if (_reviews.isEmpty)
               const Padding(
@@ -460,11 +580,11 @@ class _BathroomScreenState extends State<BathroomScreen> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         children: [
-          for (final p in _photos)
+          for (final (index, p) in _photos.indexed)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: GestureDetector(
-                onTap: () => _viewPhoto(p, canDelete: p.userId == uid || app.role.isStaff),
+                onTap: () => _viewPhoto(index, uid: uid),
                 child: Stack(
                   children: [
                     ClipRRect(
@@ -481,6 +601,19 @@ class _BathroomScreenState extends State<BathroomScreen> {
                         ),
                       ),
                     ),
+                    if (p.date != null)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          color: const Color(0xCC000000),
+                          child: Text(
+                            photoDate(p.date!).toUpperCase(),
+                            style: const TextStyle(fontFamily: pixelDisplay, fontSize: 8, color: Colors.white),
+                          ),
+                        ),
+                      ),
                     if (p.uploader != null)
                       Positioned(
                         left: 6,
@@ -535,40 +668,18 @@ class _BathroomScreenState extends State<BathroomScreen> {
     );
   }
 
-  Future<void> _viewPhoto(Photo p, {required bool canDelete}) async {
+  Future<void> _viewPhoto(int index, {required String? uid}) async {
     final isStaff = AppScope.read(context).role.isStaff;
-    final action = await showDialog<String>(
-      context: context,
-      builder: (context) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(child: InteractiveViewer(child: Image.network(p.url, fit: BoxFit.contain))),
-            if (p.uploader != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                child: Align(alignment: Alignment.centerLeft, child: PlayerTag(player: p.uploader)),
-              ),
-            OverflowBar(
-              alignment: MainAxisAlignment.end,
-              children: [
-                TextButton(onPressed: () => Navigator.pop(context, 'report'), child: const Text('Report')),
-                if (isStaff)
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, 'hide'),
-                    child: Text(p.isHidden ? 'Unhide' : 'Hide'),
-                  ),
-                if (canDelete)
-                  TextButton(onPressed: () => Navigator.pop(context, 'delete'), child: const Text('Delete')),
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final picked = await showPhotoGallery(
+      context,
+      photos: _photos,
+      initialIndex: index,
+      canDelete: (p) => p.userId == uid || isStaff,
+      isStaff: isStaff,
     );
-    switch (action) {
+    if (picked == null || !mounted) return;
+    final p = picked.photo;
+    switch (picked.action) {
       case 'report':
         _report(photoId: p.id);
       case 'hide':
@@ -576,6 +687,110 @@ class _BathroomScreenState extends State<BathroomScreen> {
       case 'delete':
         _modAction(() => Repository.deletePhoto(p), 'Photo deleted');
     }
+  }
+
+  Widget _visitsPanel() {
+    final theme = Theme.of(context);
+    final v = _visits;
+    final mineLine = v.mine == 0
+        ? 'You haven\'t checked in yet.'
+        : 'You: ${v.mine} visit${v.mine == 1 ? '' : 's'}, last ${timeAgo(v.myLast)}';
+    final recent = v.myLast != null && DateTime.now().difference(v.myLast!) < const Duration(hours: 4);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: PixelBox(
+        shadow: false,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${v.visits}', style: const TextStyle(fontFamily: pixelDisplay, fontSize: 20, color: Palette.gold)),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${v.visits == 1 ? 'visit' : 'visits'} · ${v.visitors} ${v.visitors == 1 ? 'person' : 'people'}'
+                    '${v.lastVisit != null ? ' · last ${timeAgo(v.lastVisit)}' : ''}',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  Text(mineLine, style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              onPressed: _checkingIn || recent ? null : _checkIn,
+              icon: _checkingIn
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(recent ? Icons.check : Icons.where_to_vote_outlined),
+              label: Text(recent ? 'CHECKED IN' : "I'M HERE"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stallSection() {
+    final uid = AppScope.of(context).user?.id;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _section('Writing on the stall (${_notes.where((n) => !n.isHidden).length})'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _noteText,
+                maxLength: 280,
+                minLines: 1,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                style: TextStyle(fontFamily: pixelBody, fontSize: 17, color: stallInks[_ink]),
+                decoration: const InputDecoration(hintText: 'Leave a note for the next visitor…'),
+                onSubmitted: (_) => _write(),
+              ),
+              Row(
+                children: [
+                  for (var i = 0; i < stallInks.length; i++)
+                    Semantics(
+                      button: true,
+                      selected: i == _ink,
+                      label: 'Marker colour ${i + 1}',
+                      child: GestureDetector(
+                        onTap: () => setState(() => _ink = i),
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: BoxDecoration(
+                            color: stallInks[i],
+                            border: Border.all(
+                              color: i == _ink ? Palette.gold : Colors.transparent,
+                              width: 3,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: _writing ? null : _write,
+                    child: Text(_writing ? '…' : 'SCRIBBLE'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              StallWall(notes: _notes, myId: uid, onLongPress: _noteMenu),
+              const SizedBox(height: 4),
+              Text('Long-press a note to report or delete it.', style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _toggleHelpful(Review r) async {
@@ -684,6 +899,7 @@ Future<bool> showReportDialog(
   String? bathroomId,
   String? reviewId,
   String? photoId,
+  String? stallNoteId,
 }) async {
   var reason = bathroomId != null ? ReportReason.closed : ReportReason.inappropriate;
   final details = TextEditingController();
@@ -734,6 +950,7 @@ Future<bool> showReportDialog(
                   bathroomId: bathroomId,
                   reviewId: reviewId,
                   photoId: photoId,
+                  stallNoteId: stallNoteId,
                 );
                 if (context.mounted) Navigator.pop(context, true);
               } catch (e) {
